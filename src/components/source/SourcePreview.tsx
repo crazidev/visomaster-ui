@@ -89,8 +89,9 @@ export function SourcePreview() {
     playback.is_playing && !isDragging.current,
   )
 
-  const applyTransform = (r: number, h: boolean, v: boolean) =>
-    api.setTransform(r, h, v).catch(() => { })
+  const applyTransform = (r: number, h: boolean, v: boolean) => {
+    try { api.setTransform(r, h, v) } catch { /* ignore */ }
+  }
 
   const rotateCCW = () => { const r = (rotation - 90 + 360) % 360; setRotation(r); applyTransform(r, flipH, flipV) }
   const rotateCW  = () => { const r = (rotation + 90) % 360;       setRotation(r); applyTransform(r, flipH, flipV) }
@@ -197,14 +198,16 @@ export function SourcePreview() {
               by sliderValue (React state) which is fine — the thumb only needs
               to snap on drag/commit, not interpolate. */}
           <div className="relative px-1" ref={trackRef}>
-            {/* Smooth fill overlay — sits behind the Radix track */}
+            {/* Smooth fill overlay — mirrors the new slim accent slider styling.
+                The Radix Slider underneath has its track/range zeroed out so
+                only this overlay paints, while the thumb stays interactive. */}
             <div
               className="absolute inset-y-0 left-1 right-1 flex items-center pointer-events-none"
               aria-hidden
             >
-              <div className="relative w-full h-1.5 rounded-full bg-transparent overflow-hidden">
+              <div className="relative w-full h-1 rounded-full bg-accent/30 overflow-hidden">
                 <div
-                  className="absolute inset-y-0 left-0 bg-primary rounded-full transition-none"
+                  className="absolute inset-y-0 left-0 bg-accent rounded-full transition-none"
                   style={{ width: 'var(--progress, 0%)' }}
                 />
               </div>

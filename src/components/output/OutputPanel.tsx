@@ -1,28 +1,63 @@
-import { useState } from 'react'
-import { FolderOpen, Circle, Image, ExternalLink, Copy, ChevronDown, ChevronRight } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { FolderOpen, Circle, Image, ExternalLink, Copy, ChevronDown, ChevronRight, Video, Radio, Camera } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { useAppStore } from '@/store/appStore'
 import { api } from '@/api/client'
 import { useEvents } from '@/hooks/useEvents'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { showFileSavedToast } from '@/components/shared/FileSavedToast'
 
 export function OutputPanel() {
-  const { playback, gpuMemory, control, setControl, externalPreview } = useAppStore()
+  const { playback, control, setControl, externalPreview, virtCamEnabled, setVirtCamEnabled } = useAppStore()
   const { send } = useEvents()
 
-  const [outputFolder, setOutputFolder] = useState((control.OutputMediaFolder as string) ?? '')
+  // Sync local folder state from control (e.g. loaded from workspace)
+  const [outputFolder, setOutputFolderLocal] = useState((control.OutputMediaFolder as string) ?? '')
+  useEffect(() => {
+    const fromStore = (control.OutputMediaFolder as string) ?? ''
+    if (fromStore !== outputFolder) setOutputFolderLocal(fromStore)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [control.OutputMediaFolder])
+
   const [recordTimer, setRecordTimer] = useState(0)
   const [timerInterval, setTimerInterval] = useState<ReturnType<typeof setInterval> | null>(null)
-  const [virtCamEnabled, setVirtCamEnabled] = useState(false)
   const [wsQuality, setWsQuality] = useState(75)
+  const [activeTab, setActiveTab] = useState<'record' | 'stream' | 'virtcam'>('record')
+
+  // Commit folder path to backend state
+  const commitFolder = (path: string) => {
+    setOutputFolderLocal(path)
+    setControl({ OutputMediaFolder: path })
+    send('set_control', { name: 'OutputMediaFolder', value: path })
+  }
+
+  const handlePickFolder = async () => {
+    try {
+      // Use pickFolderAt so the dialog opens at the current output folder (Qt mode).
+      // In browser mode this returns '' — user must type/paste the path.
+      const picked = await api.pickFolderAt(outputFolder || '')
+      if (picked) commitFolder(picked)
+    } catch (e) { toast.error(String(e)) }
+  }
+
+  // Keep the timer in sync with the authoritative is_recording from the store.
+  // If the backend stops recording (e.g. video ends), clear the local timer too.
+  useEffect(() => {
+    if (!playback.is_recording && timerInterval !== null) {
+      clearInterval(timerInterval)
+      setTimerInterval(null)
+      setRecordTimer(0)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playback.is_recording])
 
   const compareOn = !!control._view_face_compare
   const maskOn = !!control._view_face_mask
@@ -39,6 +74,9 @@ export function OutputPanel() {
     if (!outputFolder) { toast.error('Set output folder first'); return }
     try {
       await api.recordStart(outputFolder)
+      // Optimistically flip the UI to recording state immediately — the
+      // playback_state WS event will confirm, but may arrive with a small delay.
+      useAppStore.getState().setPlayback({ is_recording: true })
       const id = setInterval(() => setRecordTimer(t => t + 1), 1000)
       setTimerInterval(id)
     } catch (e) { toast.error(String(e)) }
@@ -47,13 +85,35 @@ export function OutputPanel() {
   const handleRecordStop = async () => {
     try {
       const res = await api.recordStop()
+      // Optimistically clear recording state
+      useAppStore.getState().setPlayback({ is_recording: false })
       if (timerInterval) clearInterval(timerInterval)
-      setTimerInterval(null); setRecordTimer(0)
-      toast.success(`Saved: ${res.output_path}`)
+      setTimerInterval(null)
+      setRecordTimer(0)
+      // Show the toast immediately from the API response.
+      // The recording_finished WS/signal event may also fire later — useEvents
+      // deduplicates by checking output_path before showing a second toast.
+      const path = (res as { output_path?: string })?.output_path ?? ''
+      if (path) showFileSavedToast(path, 'Recording saved', `recording-saved-${path}`)
+    } catch (e) { toast.error(String(e)) }
+  }
+
+  const handleSaveFrame = async () => {
+    if (!outputFolder) { toast.error('Set output folder first'); return }
+    try {
+      const res = await api.saveFrame() as unknown as { output_path?: string; message?: string }
+      const path = res?.output_path ?? ''
+      if (path) {
+        showFileSavedToast(path, 'Frame saved')
+      } else {
+        toast.success(res?.message ?? 'Frame saved')
+      }
     } catch (e) { toast.error(String(e)) }
   }
 
   const toggleVirtCam = (v: boolean) => {
+    // Optimistically update the toggle so it feels responsive,
+    // but the backend will confirm (or correct) via the virtcam_state WS event.
     setVirtCamEnabled(v)
     setControl({ SendVirtCamFramesEnableToggle: v })
     send('set_control', { name: 'SendVirtCamFramesEnableToggle', value: v })
@@ -64,10 +124,6 @@ export function OutputPanel() {
   // crashed always re-opens it rather than toggling based on stale local state.
   const handlePopOutPreview = () => send('open_preview_window', {})
 
-  const vramPct = gpuMemory.total_mb > 0 ? (gpuMemory.used_mb / gpuMemory.total_mb) * 100 : 0
-  const vramDetail = gpuMemory.total_mb > 0
-    ? `${(gpuMemory.used_mb / 1024).toFixed(1)} / ${(gpuMemory.total_mb / 1024).toFixed(0)} GB`
-    : '—'
   const fmtTimer = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 
   const setCtrl = (name: string, value: unknown) => {
@@ -78,7 +134,7 @@ export function OutputPanel() {
   return (
     <div className="flex flex-col h-full bg-card">
       {/* Header bar — overlay toggles + pop-out button */}
-      <div className="shrink-0 flex items-center gap-1 px-2 py-1.5 border-b">
+      <div className="shrink-0 flex hidden items-center gap-1 px-2 py-1.5 border-b">
         <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex-1">Output</span>
         {/* Overlay toggles */}
         {[
@@ -116,90 +172,107 @@ export function OutputPanel() {
           </TooltipTrigger>
           <TooltipContent>
             {externalPreview ? 'Close preview window' : 'Open external preview window'}
-          </TooltipContent>        </Tooltip>
+          </TooltipContent>
+        </Tooltip>
       </div>
 
       <ScrollArea className="flex-1">
-        {/* Record */}
-        <Section title="Record to File">
-          <div className="flex items-center gap-1.5 mb-2">
-            <input
-              value={outputFolder}
-              onChange={e => setOutputFolder(e.target.value)}
-              placeholder="Output folder path..."
-              className="flex-1 text-xs bg-muted border border-border rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-ring"
-            />
-            <Button variant="outline" size="icon" className="size-7 shrink-0"><FolderOpen className="size-3.5" /></Button>
-          </div>
-          <div className="flex items-center gap-2">
-            {!playback.is_recording ? (
-              <Button variant="outline" size="sm" onClick={handleRecordStart} className="gap-1.5 border-destructive/50 text-destructive hover:bg-destructive/10">
-                <Circle data-icon="inline-start" className="fill-current" />Start Recording
-              </Button>
-            ) : (
-              <Button variant="destructive" size="sm" onClick={handleRecordStop} className="gap-1.5">
-                <Circle data-icon="inline-start" />Stop · {fmtTimer(recordTimer)}
-              </Button>
-            )}
-            <Button variant="outline" size="sm" onClick={() => api.saveFrame().catch(e => toast.error(String(e)))} className="gap-1.5">
-              <Image data-icon="inline-start" />Save Frame
-            </Button>
-          </div>
-        </Section>
+        {/* Output method tabs — shadcn Tabs to match SourcePanel style */}
+        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)} className="flex flex-col">
+          <TabsList className="w-full rounded-none border-b !h-[50px] bg-card shrink-0">
+            <TabsTrigger value="record" className="flex-1 h-auto py-2 rounded-full gap-1.5 text-xs">
+              <Video data-icon="inline-start" />Record
+              {playback.is_recording && <span className="size-1.5 rounded-full bg-destructive animate-pulse" />}
+            </TabsTrigger>
+            <TabsTrigger value="stream" className="flex-1 h-auto py-2 rounded-full gap-1.5 text-xs">
+              <Radio data-icon="inline-start" />Stream
+            </TabsTrigger>
+            <TabsTrigger value="virtcam" className="flex-1 h-auto py-2 rounded-full gap-1.5 text-xs">
+              <Camera data-icon="inline-start" />Virtual
+              {virtCamEnabled && <span className="size-1.5 rounded-full bg-green-500" />}
+            </TabsTrigger>
+          </TabsList>
 
-        {/* Virtual Camera */}
-        <Section title="Virtual Camera">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">Backend</span>
-              <Select value={(control.VirtCamBackendSelection as string) ?? 'obs'} onValueChange={v => setCtrl('VirtCamBackendSelection', v)}>
-                <SelectTrigger className="h-7 text-xs w-32"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="obs" className="text-xs">OBS</SelectItem>
-                  <SelectItem value="unitycapture" className="text-xs">Unity Capture</SelectItem>
-                </SelectContent>
-              </Select>
+          {/* Record tab */}
+          <TabsContent value="record" className="mt-0 px-3 py-2 border-b">
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-1.5">
+                <input
+                  value={outputFolder}
+                  onChange={e => commitFolder(e.target.value)}
+                  onBlur={e => commitFolder(e.target.value.trim())}
+                  placeholder="Output folder path..."
+                  className="flex-1 text-xs bg-muted border border-border rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-ring"
+                />
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button variant="outline" size="icon" className="size-7 shrink-0" onClick={handlePickFolder}>
+                      <FolderOpen className="size-3.5" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Browse for output folder</TooltipContent>
+                </Tooltip>
+              </div>
+              <div className="flex items-center gap-2">
+                {!playback.is_recording ? (
+                  <Button variant="outline" size="sm" onClick={handleRecordStart} className="gap-1.5 flex items-center border-destructive/50 text-destructive hover:bg-destructive/10">
+                    <Circle data-icon="inline-start" className="fill-current" />Start Recording
+                  </Button>
+                ) : (
+                  <Button variant="destructive" size="sm" onClick={handleRecordStop} className="gap-1.5">
+                    <Circle data-icon="inline-start" />Stop · {fmtTimer(recordTimer)}
+                  </Button>
+                )}
+                <Button variant="outline" size="sm" onClick={handleSaveFrame} className="gap-1.5">
+                  <Image data-icon="inline-start" />Save Frame
+                </Button>
+              </div>
             </div>
-            <Switch checked={virtCamEnabled} onCheckedChange={toggleVirtCam} className="scale-75" />
-          </div>
-          {virtCamEnabled && <Badge variant="secondary" className="mt-1 text-xs text-green-600 dark:text-green-400">● Active</Badge>}
-        </Section>
+          </TabsContent>
 
-        {/* Stream */}
-        <Section title="Stream Output">
-          <div className="flex items-center gap-2 mb-2">
-            <code className="flex-1 text-xs text-muted-foreground bg-muted px-2 py-1 rounded truncate">
-              ws://localhost:8000/ws/preview
-            </code>
-            <Button variant="ghost" size="icon" className="size-7 shrink-0" onClick={() => navigator.clipboard.writeText('ws://localhost:8000/ws/preview')}>
-              <Copy className="size-3.5" />
-            </Button>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">Quality</span>
-            <Slider
-              min={10} max={100} step={5} value={[wsQuality]}
-              onValueChange={([v]) => { setWsQuality(v); send('preview_quality', { quality: v }) }}
-              className="flex-1"
-            />
-            <span className="text-xs text-muted-foreground w-6 text-right">{wsQuality}</span>
-          </div>
-        </Section>
+          {/* Stream tab */}
+          <TabsContent value="stream" className="mt-0 px-3 py-2 border-b">
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <code className="flex-1 text-xs text-muted-foreground bg-muted px-2 py-1 rounded truncate">
+                  ws://localhost:8000/ws/preview
+                </code>
+                <Button variant="ghost" size="icon" className="size-7 shrink-0" onClick={() => navigator.clipboard.writeText('ws://localhost:8000/ws/preview')}>
+                  <Copy className="size-3.5" />
+                </Button>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">Quality</span>
+                <Slider
+                  min={10} max={100} step={5} value={[wsQuality]}
+                  onValueChange={([v]) => { setWsQuality(v); send('preview_quality', { quality: v }) }}
+                  className="flex-1"
+                />
+                <span className="text-xs text-muted-foreground w-6 text-right">{wsQuality}</span>
+              </div>
+            </div>
+          </TabsContent>
 
-        {/* Stats */}
-        <Section title="Stats">
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-muted-foreground">Output FPS</span>
-              <span className="tabular-nums">{playback.fps.toFixed(1)}</span>
+          {/* Virtual Camera tab */}
+          <TabsContent value="virtcam" className="mt-0 px-3 py-2 border-b">
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">Backend</span>
+                  <Select value={(control.VirtCamBackendSelection as string) ?? 'obs'} onValueChange={v => setCtrl('VirtCamBackendSelection', v)}>
+                    <SelectTrigger className="h-7 text-xs w-32"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="obs" className="text-xs">OBS</SelectItem>
+                      <SelectItem value="unitycapture" className="text-xs">Unity Capture</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Switch checked={virtCamEnabled} onCheckedChange={toggleVirtCam} className="scale-75" />
+              </div>
+              {virtCamEnabled && <Badge variant="secondary" className="self-start text-xs text-green-600 dark:text-green-400">● Active</Badge>}
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground w-10 shrink-0">VRAM</span>
-              <Progress value={vramPct} className="flex-1 h-1.5" />
-              <span className="text-xs text-muted-foreground">{vramDetail}</span>
-            </div>
-          </div>
-        </Section>
+          </TabsContent>
+        </Tabs>
 
         {/* Settings */}
         <Section title="Settings">

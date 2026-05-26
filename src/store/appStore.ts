@@ -94,8 +94,20 @@ interface AppStore {
   activeBlocks: string[]
   setActiveBlocks: (blocks: string[]) => void
 
+  lastMediaFolder: string
+  setLastMediaFolder: (path: string) => void
+
+  lastInputFacesFolder: string
+  setLastInputFacesFolder: (path: string) => void
+
+  panelVisibility: { source: boolean; faceswap: boolean; faceoptions: boolean; output: boolean }
+  togglePanel: (panel: 'source' | 'faceswap' | 'faceoptions' | 'output') => void
+
   externalPreview: boolean
   setExternalPreview: (v: boolean) => void
+
+  theme: 'dark' | 'light'
+  toggleTheme: () => void
 
   webrtcRunning: boolean
   setWebrtcRunning: (v: boolean) => void
@@ -109,6 +121,9 @@ interface AppStore {
 
   webcamList: import('@/api/client').WebcamRaw[]
   setWebcamList: (list: import('@/api/client').WebcamRaw[]) => void
+
+  virtCamEnabled: boolean
+  setVirtCamEnabled: (v: boolean) => void
 }
 
 const DEFAULT_BLOCKS = ['Face Similarity', 'Face Mask']
@@ -130,7 +145,9 @@ export const useAppStore = create<AppStore>((set) => ({
   setMediaList: (list) => set({ mediaList: list }),
 
   targetFaces: [],
-  setTargetFaces: (faces) => set({ targetFaces: faces }),
+  setTargetFaces: (faces) => set({
+    targetFaces: faces.filter((f, idx, arr) => arr.findIndex(x => x.face_id === f.face_id) === idx)
+  }),
   inputFaces: [],
   setInputFaces: (faces) => set({ inputFaces: faces }),
   embeddings: [],
@@ -180,8 +197,37 @@ export const useAppStore = create<AppStore>((set) => ({
     set({ activeBlocks: blocks })
   },
 
+  lastMediaFolder: localStorage.getItem('vm_media_folder') ?? '',
+  setLastMediaFolder: (path) => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('vm_media_folder', path)
+    }
+    set({ lastMediaFolder: path })
+  },
+
+  lastInputFacesFolder: localStorage.getItem('vm_input_faces_folder') ?? '',
+  setLastInputFacesFolder: (path) => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('vm_input_faces_folder', path)
+    }
+    set({ lastInputFacesFolder: path })
+  },
+
+  panelVisibility: { source: true, faceswap: true, faceoptions: true, output: true },
+  togglePanel: (panel) =>
+    set((s) => ({
+      panelVisibility: { ...s.panelVisibility, [panel]: !s.panelVisibility[panel] },
+    })),
+
   externalPreview: false,
   setExternalPreview: (v) => set({ externalPreview: v }),
+
+  theme: (localStorage.getItem('vm_theme') as 'dark' | 'light') ?? 'dark',
+  toggleTheme: () => set((s) => {
+    const next = s.theme === 'dark' ? 'light' : 'dark'
+    localStorage.setItem('vm_theme', next)
+    return { theme: next }
+  }),
 
   webrtcRunning: false,
   setWebrtcRunning: (v) => set({ webrtcRunning: v }),
@@ -195,4 +241,7 @@ export const useAppStore = create<AppStore>((set) => ({
 
   webcamList: [],
   setWebcamList: (list) => set({ webcamList: list }),
+
+  virtCamEnabled: false,
+  setVirtCamEnabled: (v) => set({ virtCamEnabled: v }),
 }))

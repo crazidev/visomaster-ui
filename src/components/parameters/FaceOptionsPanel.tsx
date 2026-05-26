@@ -7,7 +7,6 @@ import { CSS } from '@dnd-kit/utilities'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAppStore } from '@/store/appStore'
 import { api } from '@/api/client'
@@ -94,7 +93,7 @@ export function FaceOptionsPanel() {
   return (
     <div className="flex flex-col h-full bg-card border-r">
       {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b shrink-0">
+      <div className="flex items-center justify-between px-3 !h-[50px] border-b shrink-0">
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Face Options</span>
           <Badge variant="secondary" className="text-xs">Face …{selectedFaceId.slice(-4)}</Badge>
@@ -112,7 +111,7 @@ export function FaceOptionsPanel() {
         </div>
       </div>
 
-      <ScrollArea className="flex-1">
+      <ScrollArea className="flex-1 min-h-0">
         <div className="p-2 flex flex-col gap-2">
           {/* Pinned: Face Restorer */}
           <div className="bg-muted/30 border rounded-lg overflow-hidden">

@@ -1,12 +1,14 @@
 import { useState, useRef, useEffect, type KeyboardEvent } from 'react'
 import { FolderOpen, RefreshCw, Search, FolderTree } from 'lucide-react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAppStore } from '@/store/appStore'
 import { api } from '@/api/client'
+import { transport, isDesktop } from '@/transport'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { FaceThumbnail } from './FaceThumbnail'
 
 const LS_FOLDER = 'vm_input_faces_folder'
 const LS_RECURSIVE = 'vm_input_faces_recursive'
@@ -17,9 +19,9 @@ interface Props {
 }
 
 export function SourceFaceDialog({ onSelect, onClose }: Props) {
-  const { inputFaces, setInputFaces } = useAppStore()
+  const { inputFaces, setInputFaces, lastInputFacesFolder, setLastInputFacesFolder } = useAppStore()
 
-  const [folderPath, setFolderPath] = useState(() => localStorage.getItem(LS_FOLDER) ?? '')
+  const [folderPath, setFolderPath] = useState(() => lastInputFacesFolder || (localStorage.getItem(LS_FOLDER) ?? ''))
   const [recursive, setRecursive] = useState(() => localStorage.getItem(LS_RECURSIVE) === 'true')
   const [isScanning, setIsScanning] = useState(false)
   const [search, setSearch] = useState('')
@@ -27,7 +29,7 @@ export function SourceFaceDialog({ onSelect, onClose }: Props) {
 
   // Auto-scan on open if a saved folder exists
   useEffect(() => {
-    const saved = localStorage.getItem(LS_FOLDER)
+    const saved = lastInputFacesFolder || localStorage.getItem(LS_FOLDER)
     if (saved) scanFolder(saved, localStorage.getItem(LS_RECURSIVE) === 'true')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -38,13 +40,23 @@ export function SourceFaceDialog({ onSelect, onClose }: Props) {
     setIsScanning(true)
     try {
       const res = await api.scanInputFolder(trimmed, rec)
-      // Merge new faces into the store (avoid duplicates by face_id)
-      const existing = useAppStore.getState().inputFaces
-      const existingIds = new Set(existing.map(f => f.face_id))
-      const merged = [...existing, ...res.items.filter(f => !existingIds.has(f.face_id))]
-      setInputFaces(merged)
+      const items = res?.items ?? []
+      // Replace the input faces list with the fresh scan result.
+      // Deduplicate by face_id in case the backend returns duplicates.
+      const seen = new Set<string>()
+      const unique = items.filter(f => {
+        if (seen.has(f.face_id)) return false
+        seen.add(f.face_id)
+        return true
+      })
+      setInputFaces(unique.map(f => ({
+        face_id: f.face_id,
+        media_path: f.media_path,
+        thumbnail_url: f.thumbnail_url || transport.thumbnailUrl('input', f.face_id),
+      })))
       setFolderPath(trimmed)
-      localStorage.setItem(LS_FOLDER, trimmed)
+      setLastInputFacesFolder(trimmed)
+      if (unique.length === 0) toast.info('No faces found in this folder')
     } catch (err) {
       toast.error(String(err))
     } finally {
@@ -63,6 +75,27 @@ export function SourceFaceDialog({ onSelect, onClose }: Props) {
     if (folderPath) scanFolder(folderPath, next)
   }
 
+  // ── Folder picker — Qt opens native picker, browser focuses path input ──
+  const handleOpenFolder = async () => {
+    if (isDesktop) {
+      try {
+        const initial = lastInputFacesFolder || folderPath
+        const picked = transport.pickFolderAt
+          ? await transport.pickFolderAt(initial)
+          : await transport.pickFolder()
+        if (picked) {
+          setFolderPath(picked)
+          scanFolder(picked, recursive)
+        }
+      } catch (e) {
+        toast.error(`Could not open folder picker: ${String(e)}`)
+      }
+    } else {
+      pathInputRef.current?.focus()
+      pathInputRef.current?.select()
+    }
+  }
+
   const filtered = inputFaces.filter(f =>
     f.media_path.toLowerCase().includes(search.toLowerCase()),
   )
@@ -72,6 +105,9 @@ export function SourceFaceDialog({ onSelect, onClose }: Props) {
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Choose Source Face</DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">
+            Scan a folder for face images and pick one to use as the swap source.
+          </DialogDescription>
         </DialogHeader>
 
         {/* Folder path row */}
@@ -82,12 +118,13 @@ export function SourceFaceDialog({ onSelect, onClose }: Props) {
                 variant="outline"
                 size="icon"
                 className="size-7 shrink-0"
-                onClick={() => { pathInputRef.current?.focus(); pathInputRef.current?.select() }}
+                onClick={handleOpenFolder}
+                disabled={isScanning}
               >
                 <FolderOpen className="size-3.5" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Select folder</TooltipContent>
+            <TooltipContent>{isDesktop ? 'Browse for folder' : 'Select folder'}</TooltipContent>
           </Tooltip>
 
           <input
@@ -168,10 +205,11 @@ export function SourceFaceDialog({ onSelect, onClose }: Props) {
                   title={f.media_path.split(/[\\/]/).pop()}
                   className="aspect-square rounded-lg overflow-hidden border border-border hover:border-primary transition-all hover:scale-105"
                 >
-                  <img
-                    src={`/api/input-faces/${f.face_id}/thumbnail`}
-                    alt={f.media_path.split(/[\\/]/).pop()}
-                    className="w-full h-full object-cover"
+                  <FaceThumbnail
+                    kind="input"
+                    id={f.face_id}
+                    alt={f.media_path.split(/[\\/]/).pop() ?? ''}
+                    className="rounded-lg"
                   />
                 </button>
               ))}

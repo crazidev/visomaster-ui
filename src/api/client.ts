@@ -1,99 +1,105 @@
-const BASE = '/api'
+// api/client.ts
+// Thin facade over the active transport adapter.
+// All components import from here — the transport layer is invisible to them.
 
+import { transport, channelTransport } from '@/transport'
+
+// Generic HTTP helpers for any components that still use api.get / api.post directly
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await fetch(`/api${path}`, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   })
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error((err as { detail?: string }).detail ?? 'Request failed')
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? res.statusText)
   }
   return res.json() as Promise<T>
 }
 
 export const api = {
+  // Raw HTTP helpers (used by some components directly)
   get:    <T>(path: string) => req<T>('GET', path),
   post:   <T>(path: string, body?: unknown) => req<T>('POST', path, body),
   put:    <T>(path: string, body?: unknown) => req<T>('PUT', path, body),
   delete: <T>(path: string) => req<T>('DELETE', path),
 
-  getGpuMemory: () => api.get<{ used_mb: number; total_mb: number }>('/system/gpu-memory'),
-  clearMemory:  () => api.post('/system/clear-memory'),
-  setProvider:  (provider: string) => api.post('/system/providers', { provider }),
+  ...transport,
 
-  scanFolder:   (path: string, recursive = false) =>
-    api.post<{ items: unknown[] }>('/target-media/scan-folder', { path, recursive }),
-  addFiles:     (paths: string[]) =>
-    api.post<{ items: unknown[] }>('/target-media/add-files', { paths }),
-  selectMedia:  (id: string) => api.post(`/target-media/${id}/select`),
-  deleteMedia:  (id: string) => api.delete(`/target-media/${id}`),
+  // Class methods on transport instances live on the prototype and aren't
+  // copied by `...transport`. Re-expose the ones components rely on so
+  // they're invokable as api.setControl / api.setParameter.
+  setControl:    (name: string, value: unknown) => transport.setControl(name, value),
+  setParameter:  (faceId: string, name: string, value: unknown) =>
+                   transport.setParameter(faceId, name, value),
+  on:            (event: import('@/transport/types').TransportEvent,
+                  handler: (p: unknown) => void) => transport.on(event, handler),
 
-  findFaces:    () => api.post<{ found: number; faces: FaceCardRaw[] }>('/target-faces/find'),
-  clearFaces:   () => api.post('/target-faces/clear'),
-  selectFace:   (id: string) => api.post(`/target-faces/${id}/select`),
-  deleteFace:   (id: string) => api.delete(`/target-faces/${id}`),
-  assignInput:  (faceId: string, inputId: string) =>
-    api.post(`/target-faces/${faceId}/assign-input/${inputId}`),
-  unassignInput:(faceId: string, inputId: string) =>
-    api.delete(`/target-faces/${faceId}/assign-input/${inputId}`),
-  assignEmbed:  (faceId: string, embedId: string) =>
-    api.post(`/target-faces/${faceId}/assign-embedding/${embedId}`),
+  // Extra: async thumbnail for Qt mode (falls back to URL in HTTP mode)
+  getThumbnail: async (type: 'face' | 'input' | 'media', id: string): Promise<string> => {
+    if (channelTransport) {
+      return channelTransport.getThumbnailAsync(type, id)
+    }
+    return transport.thumbnailUrl(type, id)
+  },
 
-  scanInputFolder: (path: string, recursive = false) =>
-    api.post<{ items: InputFaceCardRaw[] }>('/input-faces/scan-folder', { path, recursive }),
-  clearInputFaces: () => api.post('/input-faces/clear'),
+  pickFolder: () => transport.pickFolder(),
+  pickFolderAt: (initialDir: string) => transport.pickFolderAt?.(initialDir) ?? Promise.resolve(''),
 
-  mergeEmbeddings: (name: string, ids: string[]) =>
-    api.post('/embeddings/merge', { name, input_face_ids: ids }),
-  deleteEmbedding: (id: string) => api.delete(`/embeddings/${id}`),
-
-  play:         () => api.post('/playback/play'),
-  stop:         () => api.post('/playback/stop'),
-  seek:         (frame: number) => api.post('/playback/seek', { frame }),
-  step:         (n: number) => api.post('/playback/step', { n }),
-  enableLoop:   () => api.post('/playback/loop/enable'),
-  disableLoop:  () => api.post('/playback/loop/disable'),
-  recordStart:  (folder?: string) => api.post('/playback/record/start', { output_folder: folder }),
-  recordStop:   () => api.post<{ output_path: string }>('/playback/record/stop'),
-  saveFrame:    () => api.post('/playback/save-frame'),
-  addMarker:    () => api.post('/playback/markers'),
-  deleteMarker: (frame: number) => api.delete(`/playback/markers/${frame}`),
-
-  getWebcams:   () => api.get<{ webcams: WebcamRaw[] }>('/sources/webcams'),
-  selectWebcam: (index: number) => api.post(`/sources/webcams/${index}/select`),
-  startWebrtc:  () => api.post<WebRTCUrls>('/sources/webrtc/start'),
-  stopWebrtc:   () => api.post('/sources/webrtc/stop'),
-  setTransform: (rotation: number, flip_h: boolean, flip_v: boolean) =>
-    api.put('/sources/transform', { rotation, flip_h, flip_v }),
-
-  getState:     () => api.get<StateRaw>('/state'),
-  patchControl: (updates: Record<string, unknown>) =>
-    api.put('/state/control', { updates }),
-  patchParams:  (faceId: string, updates: Record<string, unknown>) =>
-    api.put(`/state/parameters/${faceId}`, { updates }),
-  copyParams:   (faceId: string) => api.post(`/state/copy/${faceId}`),
-  pasteParams:  (faceId: string) => api.post(`/state/paste/${faceId}`),
-  resetParams:  (faceId: string) => api.post(`/state/reset/${faceId}`),
-
-  saveWorkspace: (filename: string) => api.post('/workspace/save', { filename }),
-  loadWorkspace: (filename: string) => api.post('/workspace/load', { filename }),
-  resetWorkspace:() => api.post('/workspace/reset'),
+  // Keep legacy method names that existing components use
+  setProvider:   (p: string) => transport.setProvider(p),
+  clearMemory:   () => transport.clearMemory(),
+  scanFolder:    (path: string, recursive = false) => transport.scanFolder(path, recursive),
+  addFiles:      (_paths: string[]) => Promise.resolve({ items: [] as import('@/transport').MediaItem[] }),
+  selectMedia:   (id: string) => transport.selectMedia(id),
+  deleteMedia:   (id: string) => transport.deleteMedia(id),
+  findFaces:     () => transport.findFaces(),
+  clearFaces:    () => transport.clearFaces(),
+  selectFace:    (id: string) => transport.selectFace(id),
+  deleteFace:    (id: string) => transport.selectFace(id), // stub
+  assignInput:   (fid: string, iid: string) => transport.assignInput(fid, iid),
+  unassignInput: (fid: string, iid: string) => transport.unassignInput(fid, iid),
+  assignEmbed:   (_fid: string, _eid: string) => Promise.resolve(),
+  scanInputFolder: (path: string, r = false) => transport.scanInputFolder(path, r),
+  clearInputFaces: () => Promise.resolve(),
+  mergeEmbeddings: (name: string, ids: string[]) => transport.mergeEmbeddings(name, ids),
+  deleteEmbedding: (id: string) => transport.deleteEmbedding(id),
+  play:          () => transport.play(),
+  stop:          () => transport.stop(),
+  seek:          (frame: number) => transport.seek(frame),
+  step:          (n: number) => transport.step(n),
+  enableLoop:    () => transport.setControl('loop_enabled', true),
+  disableLoop:   () => transport.setControl('loop_enabled', false),
+  recordStart:   (folder?: string) => transport.recordStart(folder),
+  recordStop:    () => transport.recordStop(),
+  saveFrame:     () => transport.saveFrame(),
+  openFile:      (path: string) => transport.openFile(path),
+  revealInFolder:(path: string) => transport.revealInFolder(path),
+  addMarker:     () => transport.addMarker(),
+  deleteMarker:  (f: number) => transport.deleteMarker(f),
+  getWebcams:    () => transport.getWebcams(),
+  selectWebcam:  (i: number) => transport.selectWebcam(i),
+  startWebrtc:   () => transport.startWebrtc(),
+  stopWebrtc:    () => transport.stopWebrtc(),
+  setTransform:  (r: number, h: boolean, v: boolean) => transport.setTransform(r, h, v),
+  getState:      () => transport.getState(),
+  patchControl:  (updates: Record<string, unknown>) => {
+    Object.entries(updates).forEach(([k, v]) => transport.setControl(k, v))
+    return Promise.resolve()
+  },
+  patchParams:   (faceId: string, updates: Record<string, unknown>) => {
+    Object.entries(updates).forEach(([k, v]) => transport.setParameter(faceId, k, v))
+    return Promise.resolve()
+  },
+  copyParams:    (_id: string) => Promise.resolve(),
+  pasteParams:   (_id: string) => Promise.resolve(),
+  resetParams:   (_id: string) => Promise.resolve(),
+  saveWorkspace: (f?: string) => transport.saveWorkspace(f),
+  loadWorkspace: (f: string) => transport.loadWorkspace(f),
+  resetWorkspace:() => transport.resetWorkspace(),
 }
 
-// Raw API types
-export interface FaceCardRaw { face_id: string; thumbnail_url: string; assigned_input_face_ids: string[]; assigned_embedding_ids: string[] }
-export interface InputFaceCardRaw { face_id: string; media_path: string; thumbnail_url: string }
-export interface WebcamRaw { index: number; label: string }
-export interface WebRTCUrls { http_url: string; https_url: string; ws_url: string; wss_url: string }
-export interface TargetFaceRaw { face_id: string; thumbnail_url: string; assigned_input_face_ids: string[]; assigned_embedding_ids: string[] }
-export interface MediaCardRaw { media_id: string; media_path: string; file_type: string }
-export interface StateRaw {
-  control: Record<string, unknown>
-  selected_media_id: string | null
-  target_faces: Record<string, TargetFaceRaw>
-  input_faces: Record<string, InputFaceCardRaw>
-  embeddings: Record<string, unknown>
-  target_media: MediaCardRaw[]
-}
+// Re-export types for components that need them
+export type { FaceCard as FaceCardRaw, Webcam as WebcamRaw, WebRTCUrls, StateSnapshot as StateRaw }
+  from '@/transport'

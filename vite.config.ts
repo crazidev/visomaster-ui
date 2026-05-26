@@ -3,7 +3,6 @@ import viteReact from '@vitejs/plugin-react'
 import viteTsConfigPaths from 'vite-tsconfig-paths'
 import tailwindcss from '@tailwindcss/vite'
 import { TanStackRouterVite } from '@tanstack/router-plugin/vite'
-import basicSsl from '@vitejs/plugin-basic-ssl'
 
 export default defineConfig({
   plugins: [
@@ -11,15 +10,16 @@ export default defineConfig({
     viteTsConfigPaths({ projects: ['./tsconfig.json'] }),
     tailwindcss(),
     viteReact(),
-    basicSsl(),
+    // basicSsl removed — plain HTTP works fine for QWebEngineView on localhost
+    // and avoids the HTTPS/WSS mismatch that breaks HMR inside the webview
   ],
   server: {
-    port: 3000,
-    https: true,
+    port: 5173,
+    strictPort: true,
     hmr: {
-      protocol: 'wss',
+      protocol: 'ws',
       host: 'localhost',
-      port: 3000,
+      port: 5173,
     },
     proxy: {
       '/api': { target: 'http://localhost:8000', changeOrigin: true },

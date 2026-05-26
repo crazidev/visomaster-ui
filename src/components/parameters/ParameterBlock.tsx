@@ -3,6 +3,7 @@ import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { useAppStore } from '@/store/appStore'
 import { useEvents } from '@/hooks/useEvents'
+import { useCallback } from 'react'
 
 interface Param {
   name: string; label: string
@@ -53,7 +54,6 @@ const BLOCK_PARAMS: Record<string, Param[]> = {
     { name: 'FrameEnhancerBlendSlider', label: 'Blend', type: 'slider', default: 100, min: 0, max: 100, step: 1, parent: 'FrameEnhancerEnableToggle', parentValue: true },
   ],
   'Detection': [
-    { name: 'DetectorModelSelection', label: 'Model', type: 'selection', default: 'RetinaFace', options: ['RetinaFace', 'Yolov8', 'SCRFD', 'Yunet'], scope: 'control' },
     { name: 'DetectorScoreSlider', label: 'Score', type: 'slider', default: 50, min: 1, max: 100, step: 1, scope: 'control' },
     { name: 'MaxFacesToDetectSlider', label: 'Max Faces', type: 'slider', default: 20, min: 1, max: 50, step: 1, scope: 'control' },
     { name: 'AutoRotationToggle', label: 'Auto Rotation', type: 'toggle', default: false, scope: 'control' },
@@ -61,10 +61,7 @@ const BLOCK_PARAMS: Record<string, Param[]> = {
     { name: 'ShowAllDetectedFacesBBoxToggle', label: 'Show Bounding Boxes', type: 'toggle', default: false, scope: 'control' },
     { name: 'ShowLandmarksEnableToggle', label: 'Show Landmarks', type: 'toggle', default: false, scope: 'control' },
   ],
-  'Swapper': [
-    { name: 'SwapModelSelection', label: 'Model', type: 'selection', default: 'Inswapper128', options: ['Inswapper128', 'InStyleSwapper256 Version A', 'InStyleSwapper256 Version B', 'InStyleSwapper256 Version C', 'DeepFaceLive (DFM)', 'SimSwap512', 'GhostFace-v1', 'GhostFace-v2', 'GhostFace-v3', 'CSCS'] },
-    { name: 'SwapperResSelection', label: 'Resolution', type: 'selection', default: '128', options: ['128', '256', '384', '512'] },
-  ],
+  'Swapper': [],
   'Color Correction': [
     { name: 'ColorEnableToggle', label: 'Enable', type: 'toggle', default: false },
     { name: 'ColorGammaDecimalSlider', label: 'Gamma', type: 'decimal_slider', default: 1.0, min: 0.1, max: 3.0, step: 0.1, decimals: 1, parent: 'ColorEnableToggle', parentValue: true },
@@ -147,16 +144,24 @@ export function ParameterBlock({ blockName }: { blockName: string }) {
   const params = BLOCK_PARAMS[blockName] ?? []
   const faceParams = selectedFaceId ? (parameters[selectedFaceId] ?? {}) : {}
 
-  const handleChange = (name: string, value: unknown, scope?: 'control' | 'parameter') => {
+  const handleChange = useCallback((name: string, value: unknown, scope?: 'control' | 'parameter') => {
+    // Update the local store immediately — keeps the UI snappy
     if (scope === 'control') {
       setControl({ [name]: value })
-      send('set_control', { name, value })
-      return
+    } else {
+      if (!selectedFaceId) return
+      updateFaceParameter(selectedFaceId, name, value)
     }
-    if (!selectedFaceId) return
-    updateFaceParameter(selectedFaceId, name, value)
-    send('set_parameter', { face_id: selectedFaceId, name, value })
-  }
+
+    // Send to backend — sliders already commit on pointer-release via the
+    // Slider component, so this fires at most once per drag, not per tick.
+    if (scope === 'control') {
+      send('set_control', { name, value })
+    } else {
+      if (!selectedFaceId) return
+      send('set_parameter', { face_id: selectedFaceId, name, value })
+    }
+  }, [selectedFaceId, setControl, updateFaceParameter, send])
 
   return (
     <div className="flex flex-col divide-y divide-border/50">

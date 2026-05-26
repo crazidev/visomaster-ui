@@ -1,31 +1,72 @@
-import { useState, useRef, useEffect, type KeyboardEvent } from 'react'
+import { useState, useRef, useEffect, useCallback, type KeyboardEvent } from 'react'
 import { FolderOpen, RefreshCw, Search, ImageIcon, Video, FolderTree } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAppStore } from '@/store/appStore'
 import { api } from '@/api/client'
+import { transport, isDesktop } from '@/transport'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 
-const LS_FOLDER = 'vm_media_folder'
+const LS_FOLDER    = 'vm_media_folder'
 const LS_RECURSIVE = 'vm_media_recursive'
 
 export function MediaSource() {
-  const { mediaList, setMediaList, selectedMediaId, setSelectedMediaId, setPlayback } = useAppStore()
-  const [search, setSearch] = useState('')
+  const { mediaList, setMediaList, selectedMediaId, setSelectedMediaId, setPlayback,
+          lastMediaFolder, setLastMediaFolder } = useAppStore()
+  const [search, setSearch]         = useState('')
   const [showImages, setShowImages] = useState(true)
   const [showVideos, setShowVideos] = useState(true)
-  const [folderPath, setFolderPath] = useState(() => localStorage.getItem(LS_FOLDER) ?? '')
-  const [recursive, setRecursive] = useState(() => localStorage.getItem(LS_RECURSIVE) === 'true')
+  const [folderPath, setFolderPath] = useState(() => lastMediaFolder || (localStorage.getItem(LS_FOLDER) ?? ''))
+  const [recursive, setRecursive]   = useState(() => localStorage.getItem(LS_RECURSIVE) === 'true')
   const [isScanning, setIsScanning] = useState(false)
   const pathInputRef = useRef<HTMLInputElement>(null)
+  // Track whether we've done the initial auto-scan so we don't repeat it
+  const didAutoScan = useRef(false)
 
-  // Auto-scan on first mount if a saved folder exists
+  // ── Core scan — takes path explicitly, never opens a picker ──────────────
+  const doScan = useCallback(async (path: string, rec: boolean) => {
+    const trimmed = path.trim()
+    if (!trimmed) return
+    setIsScanning(true)
+    try {
+      const res = await transport.scanFolder(trimmed, rec)
+      const cards = res.items.map(item => ({
+        media_id:      item.media_id,
+        media_path:    item.media_path,
+        file_type:     item.file_type,
+        thumbnail_url: transport.thumbnailUrl('media', item.media_id),
+      }))
+      setMediaList(cards)
+      setFolderPath(trimmed)
+      setLastMediaFolder(trimmed)
+      localStorage.setItem(LS_FOLDER, trimmed)
+    } catch (err) {
+      toast.error(`Scan failed: ${String(err)}`)
+    } finally {
+      setIsScanning(false)
+    }
+  }, [setMediaList, setLastMediaFolder])
+
+  // Sync folderPath input when the store's lastMediaFolder is updated
+  // (e.g. after getState() resolves from the server workspace)
   useEffect(() => {
-    const saved = localStorage.getItem(LS_FOLDER)
-    if (saved) scanFolder(saved, localStorage.getItem(LS_RECURSIVE) === 'true')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    if (lastMediaFolder && lastMediaFolder !== folderPath) {
+      setFolderPath(lastMediaFolder)
+    }
+  }, [lastMediaFolder]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Auto-scan on mount — transport is already initialized before React renders
+  // so no delay is needed. Run exactly once via didAutoScan ref.
+  useEffect(() => {
+    if (didAutoScan.current) return
+    const path = lastMediaFolder || localStorage.getItem(LS_FOLDER) || ''
+    const rec  = localStorage.getItem(LS_RECURSIVE) === 'true'
+    if (path) {
+      didAutoScan.current = true
+      doScan(path, rec)
+    }
+  }, [lastMediaFolder, doScan])
 
   const filtered = mediaList.filter(m => {
     if (!showImages && m.file_type === 'image') return false
@@ -33,53 +74,57 @@ export function MediaSource() {
     return m.media_path.toLowerCase().includes(search.toLowerCase())
   })
 
-  const scanFolder = async (path: string, rec = recursive) => {
-    const trimmed = path.trim()
-    if (!trimmed) return
-    setIsScanning(true)
-    try {
-      const res = await api.scanFolder(trimmed, rec)
-      setMediaList(res.items as typeof mediaList)
-      setFolderPath(trimmed)
-      localStorage.setItem(LS_FOLDER, trimmed)
-    } catch (err) {
-      toast.error(String(err))
-    } finally {
-      setIsScanning(false)
+  // ── Folder picker — only called from the folder button ───────────────────
+  const handleOpenFolder = async () => {
+    if (isDesktop) {
+      // Qt: open native folder picker via bridge slot
+      try {
+        const picked = await transport.pickFolder()
+        if (picked) {
+          setFolderPath(picked)
+          doScan(picked, recursive)
+        }
+      } catch (e) {
+        toast.error(`Could not open folder picker: ${String(e)}`)
+      }
+    } else {
+      // Browser: focus the path input
+      pathInputRef.current?.focus()
+      pathInputRef.current?.select()
     }
   }
 
-  const handleOpenFolder = () => {
-    pathInputRef.current?.focus()
-    pathInputRef.current?.select()
-  }
-
+  // ── Enter key in path input ───────────────────────────────────────────────
   const handlePathKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') scanFolder((e.target as HTMLInputElement).value)
+    if (e.key === 'Enter') {
+      const val = (e.target as HTMLInputElement).value.trim()
+      if (val) doScan(val, recursive)
+    }
   }
 
+  // ── Refresh button ────────────────────────────────────────────────────────
   const handleRefresh = () => {
-    if (folderPath) scanFolder(folderPath)
+    const current = folderPath.trim()
+    if (current) doScan(current, recursive)
   }
 
+  // ── Recursive toggle ──────────────────────────────────────────────────────
   const handleToggleRecursive = () => {
     const next = !recursive
     setRecursive(next)
     localStorage.setItem(LS_RECURSIVE, String(next))
-    if (folderPath) scanFolder(folderPath, next)
+    const current = folderPath.trim()
+    if (current) doScan(current, next)
   }
 
+  // ── Media selection ───────────────────────────────────────────────────────
   const handleSelect = async (id: string) => {
     try {
-      await api.selectMedia(id)
+      const res = await api.selectMedia(id) as { ok?: boolean; max_frame?: number; fps?: number; file_type?: string } | void
       setSelectedMediaId(id)
-      const media = mediaList.find(m => m.media_id === id)
-      if (media?.file_type === 'video') {
-        // Reset position and start the play loop for videos
-        setPlayback({ current_frame: 0, max_frame: 0 })
-        await api.play()
-      }
-      // Images: the server renders the frame immediately on select — no play() needed
+      const maxFrame = (res as { max_frame?: number })?.max_frame ?? 0
+      const fps      = (res as { fps?: number })?.fps ?? 0
+      setPlayback({ current_frame: 0, max_frame: maxFrame, fps, is_playing: maxFrame > 0 })
     } catch (e) { toast.error(String(e)) }
   }
 
@@ -94,11 +139,12 @@ export function MediaSource() {
               size="icon"
               className="size-7 shrink-0"
               onClick={handleOpenFolder}
+              disabled={isScanning}
             >
               <FolderOpen className="size-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Select folder</TooltipContent>
+          <TooltipContent>{isDesktop ? 'Browse for folder' : 'Select folder'}</TooltipContent>
         </Tooltip>
 
         <input
@@ -106,8 +152,7 @@ export function MediaSource() {
           value={folderPath}
           onChange={e => setFolderPath(e.target.value)}
           onKeyDown={handlePathKeyDown}
-          onBlur={e => { if (e.target.value.trim() && e.target.value !== folderPath) scanFolder(e.target.value) }}
-          placeholder="Paste or type folder path…"
+          placeholder="Paste folder path and press Enter…"
           spellCheck={false}
           className="flex-1 min-w-0 px-2 py-1 text-xs bg-muted border border-border rounded text-foreground placeholder-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring font-mono"
         />
@@ -120,6 +165,7 @@ export function MediaSource() {
               className="size-7 shrink-0"
               onClick={handleToggleRecursive}
               aria-pressed={recursive}
+              disabled={isScanning}
             >
               <FolderTree className="size-3.5" />
             </Button>
@@ -134,7 +180,7 @@ export function MediaSource() {
               size="icon"
               className="size-7 shrink-0"
               onClick={handleRefresh}
-              disabled={!folderPath || isScanning}
+              disabled={!folderPath.trim() || isScanning}
             >
               <RefreshCw className={cn('size-3.5', isScanning && 'animate-spin')} />
             </Button>
@@ -155,60 +201,123 @@ export function MediaSource() {
           />
         </div>
         <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant={showImages ? 'default' : 'outline'}
-                size="icon"
-                className="size-7 shrink-0"
-                onClick={() => setShowImages(v => !v)}
-                aria-pressed={showImages}
-              >
-                <ImageIcon className="size-3.5" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Toggle images</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant={showVideos ? 'default' : 'outline'}
-                size="icon"
-                className="size-7 shrink-0"
-                onClick={() => setShowVideos(v => !v)}
-                aria-pressed={showVideos}
-              >
-                <Video className="size-3.5" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Toggle videos</TooltipContent>
-          </Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant={showImages ? 'default' : 'outline'}
+              size="icon"
+              className="size-7 shrink-0"
+              onClick={() => setShowImages(v => !v)}
+              aria-pressed={showImages}
+            >
+              <ImageIcon className="size-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Toggle images</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant={showVideos ? 'default' : 'outline'}
+              size="icon"
+              className="size-7 shrink-0"
+              onClick={() => setShowVideos(v => !v)}
+              aria-pressed={showVideos}
+            >
+              <Video className="size-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Toggle videos</TooltipContent>
+        </Tooltip>
       </div>
 
       {/* Media grid */}
       <div className="grid grid-cols-3 gap-1.5 p-2">
-        {filtered.map(m => (
-          <button
+        {isScanning && (
+          <div className="col-span-3 py-8 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
+            <RefreshCw className="size-3.5 animate-spin" />
+            Scanning…
+          </div>
+        )}
+
+        {!isScanning && filtered.map(m => (
+          <MediaCard
             key={m.media_id}
-            onClick={() => handleSelect(m.media_id)}
-            className={cn(
-              'relative rounded overflow-hidden border transition-all text-left',
-              selectedMediaId === m.media_id
-                ? 'border-primary ring-1 ring-primary/50'
-                : 'border-border hover:border-muted-foreground',
-            )}
-          >
-            <img src={`/api/target-media/${m.media_id}/thumbnail`} alt="" className="w-full aspect-video object-cover bg-muted" />
-            <div className="absolute bottom-0 left-0 right-0 bg-black/60 px-1 py-0.5">
-              <p className="text-[10px] text-white truncate">{m.media_path.split(/[\\/]/).pop()}</p>
-            </div>
-          </button>
+            mediaId={m.media_id}
+            mediaPath={m.media_path}
+            fileType={m.file_type}
+            selected={selectedMediaId === m.media_id}
+            onSelect={handleSelect}
+          />
         ))}
-        {filtered.length === 0 && (
+
+        {!isScanning && filtered.length === 0 && (
           <div className="col-span-3 py-8 text-center text-xs text-muted-foreground">
-            {folderPath ? 'No media found in this folder' : 'Enter a folder path above to load media'}
+            {folderPath.trim()
+              ? 'No media found — try enabling recursive search'
+              : isDesktop
+                ? 'Click the folder icon to browse, or paste a path and press Enter'
+                : 'Paste a folder path above and press Enter'}
           </div>
         )}
       </div>
     </div>
+  )
+}
+
+// ── Per-card thumbnail component ──────────────────────────────────────────────
+// Separate component so each card independently loads its thumbnail.
+// Qt mode: calls getThumbnail() slot (returns base64 data URI).
+// Browser mode: uses the HTTP thumbnail URL directly.
+
+interface MediaCardProps {
+  mediaId:   string
+  mediaPath: string
+  fileType:  string
+  selected:  boolean
+  onSelect:  (id: string) => void
+}
+
+function MediaCard({ mediaId, mediaPath, fileType, selected, onSelect }: MediaCardProps) {
+  // In browser mode thumbnailUrl() returns a real URL; in Qt mode it returns ''
+  const initialSrc = transport.thumbnailUrl('media', mediaId)
+  const [thumbSrc, setThumbSrc] = useState<string>(initialSrc)
+
+  useEffect(() => {
+    if (thumbSrc) return  // Already have a URL (browser mode)
+    // Qt mode: fetch thumbnail via async bridge slot
+    api.getThumbnail('media', mediaId)
+      .then(src => { if (src) setThumbSrc(src) })
+      .catch(() => {})
+  }, [mediaId])  // intentionally omit thumbSrc — only run once per mediaId
+
+  const filename = mediaPath.split(/[\\/]/).pop() ?? mediaPath
+
+  return (
+    <button
+      onClick={() => onSelect(mediaId)}
+      className={cn(
+        'relative rounded overflow-hidden border transition-all text-left',
+        selected
+          ? 'border-primary ring-1 ring-primary/50'
+          : 'border-border hover:border-muted-foreground',
+      )}
+    >
+      {thumbSrc ? (
+        <img
+          src={thumbSrc}
+          alt={filename}
+          className="w-full aspect-video object-cover bg-muted"
+        />
+      ) : (
+        <div className="w-full aspect-video bg-muted flex items-center justify-center">
+          {fileType === 'image'
+            ? <ImageIcon className="size-5 text-muted-foreground" />
+            : <Video className="size-5 text-muted-foreground" />}
+        </div>
+      )}
+      <div className="absolute bottom-0 left-0 right-0 bg-black/60 px-1 py-0.5">
+        <p className="text-[10px] text-white truncate">{filename}</p>
+      </div>
+    </button>
   )
 }

@@ -13,7 +13,7 @@ export function EmbeddingsSection() {
     const name = window.prompt('Embedding name:')
     if (!name) return
     try {
-      const res = await api.mergeEmbeddings(name, []) as { embedding_id: string; name: string }
+      const res = await api.mergeEmbeddings(name, []) as unknown as { embedding_id: string; name: string }
       setEmbeddings([...embeddings, res])
       toast.success(`Created embedding "${name}"`)
     } catch (e) { toast.error(String(e)) }

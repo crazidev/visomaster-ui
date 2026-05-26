@@ -16,7 +16,7 @@ export function StreamingSource() {
   const handleStart = async () => {
     try {
       const res = await api.startWebrtc()
-      setWebrtcUrls({ http_url: res.http_url, https_url: res.https_url, whip_url: res.whip_url, whip_https_url: res.whip_https_url })
+      setWebrtcUrls({ http_url: res.http_url, https_url: res.https_url, ws_url: res.whip_url ?? '', wss_url: res.whip_https_url })
       setWebrtcRunning(true)
     } catch (e) { toast.error(String(e)) }
   }
@@ -132,7 +132,7 @@ export function StreamingSource() {
           {/* WHIP URL */}
           <div className="flex items-center gap-2">
             <span className="text-muted-foreground w-12 shrink-0">WHIP</span>
-            <span className="text-foreground truncate flex-1">{webrtcUrls.whip_url}</span>
+            <span className="text-foreground truncate flex-1">{webrtcUrls.ws_url}</span>
           </div>
         </div>
       )}
