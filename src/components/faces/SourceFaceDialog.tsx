@@ -16,9 +16,10 @@ const LS_RECURSIVE = 'vm_input_faces_recursive'
 interface Props {
   onSelect: (faceId: string) => void
   onClose: () => void
+  disabledIds?: Set<string>
 }
 
-export function SourceFaceDialog({ onSelect, onClose }: Props) {
+export function SourceFaceDialog({ onSelect, onClose, disabledIds }: Props) {
   const { inputFaces, setInputFaces, lastInputFacesFolder, setLastInputFacesFolder } = useAppStore()
 
   const [folderPath, setFolderPath] = useState(() => lastInputFacesFolder || (localStorage.getItem(LS_FOLDER) ?? ''))
@@ -198,21 +199,30 @@ export function SourceFaceDialog({ onSelect, onClose }: Props) {
             </div>
           ) : (
             <div className="grid grid-cols-5 gap-2 p-1">
-              {filtered.map(f => (
-                <button
-                  key={f.face_id}
-                  onClick={() => onSelect(f.face_id)}
-                  title={f.media_path.split(/[\\/]/).pop()}
-                  className="aspect-square rounded-lg overflow-hidden border border-border hover:border-primary transition-all hover:scale-105"
-                >
-                  <FaceThumbnail
-                    kind="input"
-                    id={f.face_id}
-                    alt={f.media_path.split(/[\\/]/).pop() ?? ''}
-                    className="rounded-lg"
-                  />
-                </button>
-              ))}
+              {filtered.map(f => {
+                const disabled = disabledIds?.has(f.face_id) ?? false
+                return (
+                  <button
+                    key={f.face_id}
+                    onClick={() => !disabled && onSelect(f.face_id)}
+                    disabled={disabled}
+                    title={disabled ? 'Already in use' : f.media_path.split(/[\\/]/).pop()}
+                    className={cn(
+                      'aspect-square rounded-lg overflow-hidden border transition-all',
+                      disabled
+                        ? 'border-border/30 opacity-30 cursor-not-allowed'
+                        : 'border-border hover:border-primary hover:scale-105',
+                    )}
+                  >
+                    <FaceThumbnail
+                      kind="input"
+                      id={f.face_id}
+                      alt={f.media_path.split(/[\\/]/).pop() ?? ''}
+                      className="rounded-lg"
+                    />
+                  </button>
+                )
+              })}
             </div>
           )}
         </div>

@@ -33,13 +33,24 @@ export class HttpTransport implements AppTransport {
         try {
           const { type, payload } = JSON.parse(e.data as string)
           this._emit(type as TransportEvent, payload)
-        } catch { /* ignore */ }
+        } catch (err) {
+          console.warn('[HttpTransport] WS message parse error:', err)
+        }
       }
-      this._ws.onclose = () => {
+      this._ws.onclose = (e) => {
+        console.warn(`[HttpTransport] WS closed (code=${e.code}, reason="${e.reason}")`)
         this._reconnectTimer = setTimeout(() => this._connect(), 2000)
       }
-      this._ws.onerror = () => this._ws?.close()
-    } catch { /* ignore — will retry */ }
+      this._ws.onerror = (e) => {
+        console.error('[HttpTransport] WS error:', e)
+        // onclose fires automatically after onerror — don't close manually
+        // to avoid triggering a double reconnect timer.
+      }
+    } catch (err) {
+      console.error('[HttpTransport] WS connect error:', err)
+      // Retry after delay
+      this._reconnectTimer = setTimeout(() => this._connect(), 2000)
+    }
   }
 
   private _emit(event: TransportEvent, payload: unknown) {
@@ -69,6 +80,15 @@ export class HttpTransport implements AppTransport {
       throw new Error((err as { detail?: string }).detail ?? res.statusText)
     }
     return res.json() as Promise<T>
+  }
+
+  // ── Folder browser ──────────────────────────────────────────────────────────
+  browseFolder(path = '', showFiles = false) {
+    const params = new URLSearchParams({ path, show_files: String(showFiles) })
+    return this._req<import('./types').BrowseFolderResult>('GET', `/system/browse-folder?${params}`)
+  }
+  getQuickFolders() {
+    return this._req<{ folders: import('./types').QuickFolder[] }>('GET', '/system/quick-folders')
   }
 
   // ── Playback ────────────────────────────────────────────────────────────
@@ -146,6 +166,9 @@ export class HttpTransport implements AppTransport {
   // ── System ──────────────────────────────────────────────────────────────
   setProvider(p: string)   { this._req('POST', '/system/providers', { provider: p }) }
   clearMemory()            { this._req('POST', '/system/clear-memory') }
+
+  // ── Preview window ───────────────────────────────────────────────────────
+  togglePreviewWindow()    { this._wsSend('open_preview_window'); return Promise.resolve() }
 
   // ── Workspace ───────────────────────────────────────────────────────────
   saveWorkspace(f = 'last_workspace.json') {

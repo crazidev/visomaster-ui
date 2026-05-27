@@ -77,18 +77,23 @@ class PreviewStreamService {
           this.pendingBitmap?.close()
           this.pendingBitmap = bitmap
         })
-        .catch(() => { /* ignore partial frames on reconnect */ })
+        .catch((err) => {
+          console.warn('[PreviewStream] createImageBitmap failed:', err)
+        })
     }
 
-    this.ws.onclose = () => {
+    this.ws.onclose = (e) => {
+      console.warn(`[PreviewStream] WebSocket closed (code=${e.code}, reason="${e.reason}")`)
       this.setConnected(false)
       if (!this._destroyed) {
         setTimeout(() => this.connect(), RECONNECT_DELAY_MS)
       }
     }
 
-    this.ws.onerror = () => {
-      this.ws?.close()
+    this.ws.onerror = (e) => {
+      console.error('[PreviewStream] WebSocket error:', e)
+      // onclose fires automatically after onerror — don't close manually
+      // to avoid triggering a double reconnect timer.
     }
   }
 

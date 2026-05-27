@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { RotateCcw, RotateCw, FlipHorizontal, FlipVertical, Play, Square, SkipBack, SkipForward, ChevronLeft, ChevronRight, Repeat, ExternalLink } from 'lucide-react'
+import { RotateCcw, RotateCw, FlipHorizontal, FlipVertical, Play, Square, ChevronFirst, ChevronLast, ChevronsLeft, ChevronsRight, Repeat, ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Slider } from '@/components/ui/slider'
@@ -81,7 +81,9 @@ export function SourcePreview() {
   const [dragValue, setDragValue] = useState<number | null>(null)
   const isDragging = useRef(false)
 
-  // Smooth progress track ref
+  // Attach useSmoothProgress to the outer playback container so --progress
+  // is set on a single ancestor and both seeker fill divs inherit it via
+  // the same CSS custom property.
   const trackRef = useSmoothProgress(
     playback.current_frame,
     playback.max_frame,
@@ -191,18 +193,11 @@ export function SourcePreview() {
 
       {/* Playback controls — only when a video is selected and not using external preview */}
       {isVideo && !externalPreview && (
-        <div className="border-t px-2 pt-1.5 pb-2 flex flex-col gap-1.5">
-          {/* Seek slider with marker ticks.
-              The track fill is driven by --progress (set by rAF loop) so it
-              moves at display refresh rate. The Radix thumb position is driven
-              by sliderValue (React state) which is fine — the thumb only needs
-              to snap on drag/commit, not interpolate. */}
-          <div className="relative px-1" ref={trackRef}>
-            {/* Smooth fill overlay — mirrors the new slim accent slider styling.
-                The Radix Slider underneath has its track/range zeroed out so
-                only this overlay paints, while the thumb stays interactive. */}
+        <div ref={trackRef} className="border-t bg-card/50 rounded-b-lg mx-1 mb-1 shadow-sm">
+          {/* Top seeker — slim accent bar */}
+          <div className="relative px-2 pt-2">
             <div
-              className="absolute inset-y-0 left-1 right-1 flex items-center pointer-events-none"
+              className="absolute inset-y-0 left-2 right-2 flex items-center pointer-events-none"
               aria-hidden
             >
               <div className="relative w-full h-1 rounded-full bg-accent/30 overflow-hidden">
@@ -225,24 +220,18 @@ export function SourcePreview() {
               <div
                 key={m}
                 className="absolute top-1/2 -translate-y-1/2 w-0.5 h-3 bg-amber-400 pointer-events-none"
-                style={{ left: `calc(${(m / (playback.max_frame || 1)) * 100}% + 4px)` }}
+                style={{ left: `calc(${(m / (playback.max_frame || 1)) * 100}% + 8px)` }}
               />
             ))}
           </div>
 
-          {/* Current / total frame labels */}
-          <div className="flex items-center justify-between text-[10px] text-muted-foreground px-1 select-none">
-            <span>{isDragging.current && dragValue !== null ? dragValue : sliderValue}</span>
-            <span>{playback.max_frame}</span>
-          </div>
-
           {/* Controls row */}
-          <div className="flex items-center justify-center gap-0.5">
+          <div className="flex items-center justify-center gap-0.5 px-2 py-1">
             {/* Jump to start */}
             <Tooltip><TooltipTrigger asChild>
               <Button variant="ghost" size="icon" className="size-7"
                 onClick={() => send('seek', { frame: 0 })}>
-                <SkipBack className="size-3.5" />
+                <ChevronFirst className="size-3.5" />
               </Button>
             </TooltipTrigger><TooltipContent>Jump to start</TooltipContent></Tooltip>
 
@@ -250,9 +239,9 @@ export function SourcePreview() {
             <Tooltip><TooltipTrigger asChild>
               <Button variant="ghost" size="icon" className="size-7"
                 onClick={() => send('step', { n: -30 })}>
-                <ChevronLeft className="size-3.5" />
+                <ChevronsLeft className="size-3.5" />
               </Button>
-            </TooltipTrigger><TooltipContent>-30 frames</TooltipContent></Tooltip>
+            </TooltipTrigger><TooltipContent>−30 frames</TooltipContent></Tooltip>
 
             {/* Play / Stop */}
             <Button
@@ -269,7 +258,7 @@ export function SourcePreview() {
             <Tooltip><TooltipTrigger asChild>
               <Button variant="ghost" size="icon" className="size-7"
                 onClick={() => send('step', { n: 30 })}>
-                <ChevronRight className="size-3.5" />
+                <ChevronsRight className="size-3.5" />
               </Button>
             </TooltipTrigger><TooltipContent>+30 frames</TooltipContent></Tooltip>
 
@@ -277,7 +266,7 @@ export function SourcePreview() {
             <Tooltip><TooltipTrigger asChild>
               <Button variant="ghost" size="icon" className="size-7"
                 onClick={() => send('seek', { frame: playback.max_frame })}>
-                <SkipForward className="size-3.5" />
+                <ChevronLast className="size-3.5" />
               </Button>
             </TooltipTrigger><TooltipContent>Jump to end</TooltipContent></Tooltip>
 
@@ -292,6 +281,43 @@ export function SourcePreview() {
                 <Repeat className="size-3.5" />
               </Button>
             </TooltipTrigger><TooltipContent>Loop {playback.loop_enabled ? '(on)' : '(off)'}</TooltipContent></Tooltip>
+          </div>
+
+          {/* Bottom seeker + frame labels */}
+          <div className="px-2 pb-2 flex flex-col gap-1">
+            <div className="relative px-1">
+              <div
+                className="absolute inset-y-0 left-1 right-1 flex items-center pointer-events-none"
+                aria-hidden
+              >
+                <div className="relative w-full h-1 rounded-full bg-accent/30 overflow-hidden">
+                  <div
+                    className="absolute inset-y-0 left-0 bg-accent rounded-full transition-none"
+                    style={{ width: 'var(--progress, 0%)' }}
+                  />
+                </div>
+              </div>
+              <Slider
+                min={0}
+                max={playback.max_frame || 1}
+                value={[sliderValue]}
+                onPointerDown={handleSeekStart}
+                onValueChange={handleSeekChange}
+                onValueCommit={handleSeekCommit}
+                className="w-full [&_[data-slot=slider-track]]:bg-transparent [&_[data-slot=slider-range]]:bg-transparent"
+              />
+              {markers.map(m => (
+                <div
+                  key={m}
+                  className="absolute top-1/2 -translate-y-1/2 w-0.5 h-3 bg-amber-400 pointer-events-none"
+                  style={{ left: `calc(${(m / (playback.max_frame || 1)) * 100}% + 4px)` }}
+                />
+              ))}
+            </div>
+            <div className="flex items-center justify-between text-[10px] text-muted-foreground px-1 select-none">
+              <span>{isDragging.current && dragValue !== null ? dragValue : sliderValue}</span>
+              <span>{playback.max_frame}</span>
+            </div>
           </div>
         </div>
       )}

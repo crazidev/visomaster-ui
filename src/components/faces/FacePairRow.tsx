@@ -72,7 +72,14 @@ export function FacePairRow({ pair, onRemove }: Props) {
 
   const replacementFace = inputFaces.find(f => f.face_id === pair.sourceFaceId)
   const isActive = pair.targetFaceId !== null && selectedFaceId === pair.targetFaceId
-  const isComplete = pair.sourceFaceId !== null && pair.targetFaceId !== null
+
+  // IDs already claimed by other pairs — prevent double-assignment
+  const usedTargetIds = new Set(
+    facePairs.filter(p => p.id !== pair.id && p.targetFaceId).map(p => p.targetFaceId!)
+  )
+  const usedSourceIds = new Set(
+    facePairs.filter(p => p.id !== pair.id && p.sourceFaceId).map(p => p.sourceFaceId!)
+  )
 
   const handleCardClick = () => {
     if (pair.targetFaceId) setSelectedFaceId(pair.targetFaceId)
@@ -169,12 +176,14 @@ export function FacePairRow({ pair, onRemove }: Props) {
         <TargetFaceDialog
           onSelect={handleSelectDetected}
           onClose={() => setShowSourceDialog(false)}
+          disabledIds={usedTargetIds}
         />
       )}
       {showTargetDialog && (
         <SourceFaceDialog
           onSelect={handleSelectReplacement}
           onClose={() => setShowTargetDialog(false)}
+          disabledIds={usedSourceIds}
         />
       )}
     </>

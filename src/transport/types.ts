@@ -67,8 +67,29 @@ export interface StateSnapshot {
   last_input_media_folder_path?: string
 }
 
+export interface FolderEntry {
+  name: string
+  path: string
+  is_dir: boolean
+}
+
+export interface BrowseFolderResult {
+  path: string
+  parent: string | null
+  entries: FolderEntry[]
+}
+
+export interface QuickFolder {
+  label: string
+  path: string
+}
+
 export interface AppTransport {
   init(): Promise<void>
+
+  // Folder browser
+  browseFolder(path: string, showFiles?: boolean): Promise<BrowseFolderResult>
+  getQuickFolders(): Promise<{ folders: QuickFolder[] }>
 
   // Playback
   play(): void

@@ -6,10 +6,11 @@ import { useAppStore } from '@/store/appStore'
 import { api } from '@/api/client'
 import { toast } from 'sonner'
 import { FaceThumbnail } from './FaceThumbnail'
+import { cn } from '@/lib/utils'
 
-interface Props { onSelect: (faceId: string) => void; onClose: () => void }
+interface Props { onSelect: (faceId: string) => void; onClose: () => void; disabledIds?: Set<string> }
 
-export function TargetFaceDialog({ onSelect, onClose }: Props) {
+export function TargetFaceDialog({ onSelect, onClose, disabledIds }: Props) {
   const { targetFaces, setTargetFaces, setFacePairs } = useAppStore()
   const [loading, setLoading] = useState(false)
 
@@ -61,15 +62,25 @@ export function TargetFaceDialog({ onSelect, onClose }: Props) {
             </div>
           ) : (
             <div className="grid grid-cols-5 gap-2 p-1">
-              {faces.map(f => (
-                <button
-                  key={f.face_id}
-                  onClick={() => onSelect(f.face_id)}
-                  className="aspect-square rounded-lg overflow-hidden border border-border hover:border-primary transition-all hover:scale-105"
-                >
-                  <FaceThumbnail kind="face" id={f.face_id} className="rounded-lg" />
-                </button>
-              ))}
+              {faces.map(f => {
+                const disabled = disabledIds?.has(f.face_id) ?? false
+                return (
+                  <button
+                    key={f.face_id}
+                    onClick={() => !disabled && onSelect(f.face_id)}
+                    disabled={disabled}
+                    title={disabled ? 'Already in use' : f.face_id}
+                    className={cn(
+                      'aspect-square rounded-lg overflow-hidden border transition-all',
+                      disabled
+                        ? 'border-border/30 opacity-30 cursor-not-allowed'
+                        : 'border-border hover:border-primary hover:scale-105',
+                    )}
+                  >
+                    <FaceThumbnail kind="face" id={f.face_id} className="rounded-lg" />
+                  </button>
+                )
+              })}
             </div>
           )}
         </div>

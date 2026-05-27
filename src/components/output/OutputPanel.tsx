@@ -1,12 +1,11 @@
 import { useState, useEffect } from 'react'
-import { FolderOpen, Circle, Image, ExternalLink, Copy, ChevronDown, ChevronRight, Video, Radio, Camera } from 'lucide-react'
+import { FolderOpen, Circle, Image, ExternalLink, Copy, Video, Radio, Camera, Settings2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { useAppStore } from '@/store/appStore'
 import { api } from '@/api/client'
@@ -30,7 +29,7 @@ export function OutputPanel() {
   const [recordTimer, setRecordTimer] = useState(0)
   const [timerInterval, setTimerInterval] = useState<ReturnType<typeof setInterval> | null>(null)
   const [wsQuality, setWsQuality] = useState(75)
-  const [activeTab, setActiveTab] = useState<'record' | 'stream' | 'virtcam'>('record')
+  const [activeTab, setActiveTab] = useState<'record' | 'stream' | 'virtcam' | 'settings'>('record')
 
   // Commit folder path to backend state
   const commitFolder = (path: string) => {
@@ -59,16 +58,6 @@ export function OutputPanel() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playback.is_recording])
 
-  const compareOn = !!control._view_face_compare
-  const maskOn = !!control._view_face_mask
-  const bboxOn = !!control.ShowAllDetectedFacesBBoxToggle
-  const landmarksOn = !!control.ShowLandmarksEnableToggle
-
-  const toggleOverlay = (name: string, current: boolean) => {
-    const val = !current
-    setControl({ [name]: val })
-    send('set_control', { name, value: val })
-  }
 
   const handleRecordStart = async () => {
     if (!outputFolder) { toast.error('Set output folder first'); return }
@@ -131,71 +120,97 @@ export function OutputPanel() {
     send('set_control', { name, value })
   }
 
+  // Sidebar nav items
+  const navItems = [
+    {
+      id: 'record' as const,
+      icon: Video,
+      label: 'Record',
+      indicator: playback.is_recording
+        ? <span className="absolute top-1 right-1 size-1.5 rounded-full bg-destructive animate-pulse" />
+        : null,
+    },
+    {
+      id: 'stream' as const,
+      icon: Radio,
+      label: 'Stream',
+      indicator: null,
+    },
+    {
+      id: 'virtcam' as const,
+      icon: Camera,
+      label: 'Virtual Camera',
+      indicator: virtCamEnabled
+        ? <span className="absolute top-1 right-1 size-1.5 rounded-full bg-green-500" />
+        : null,
+    },
+    {
+      id: 'settings' as const,
+      icon: Settings2,
+      label: 'Settings',
+      indicator: null,
+    },
+  ]
+
   return (
-    <div className="flex flex-col h-full bg-card">
-      {/* Header bar — overlay toggles + pop-out button */}
-      <div className="shrink-0 flex hidden items-center gap-1 px-2 py-1.5 border-b">
-        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex-1">Output</span>
-        {/* Overlay toggles */}
-        {[
-          { label: '👁', title: 'Face Compare', key: '_view_face_compare', active: compareOn },
-          { label: '🎭', title: 'Face Mask', key: '_view_face_mask', active: maskOn },
-          { label: '⬜', title: 'Bounding Boxes', key: 'ShowAllDetectedFacesBBoxToggle', active: bboxOn },
-          { label: '·', title: 'Landmarks', key: 'ShowLandmarksEnableToggle', active: landmarksOn },
-        ].map(({ label, title, key, active }) => (
-          <Tooltip key={key}>
+    <div className="flex h-full bg-card">
+      {/* Vertical icon sidebar */}
+      <div className="flex flex-col items-center gap-1 py-2 px-1 border-r bg-card shrink-0 w-12">
+        {navItems.map(({ id, icon: Icon, label, indicator }) => (
+          <Tooltip key={id}>
             <TooltipTrigger asChild>
               <button
-                onClick={() => toggleOverlay(key, active)}
+                onClick={() => setActiveTab(id)}
                 className={cn(
-                  'size-6 text-sm rounded transition-colors',
-                  active ? 'bg-primary/20 text-primary ring-1 ring-primary/40' : 'text-muted-foreground hover:text-foreground hover:bg-accent',
+                  'relative flex flex-col items-center justify-center w-9 h-9 rounded-lg transition-colors text-[9px] gap-0.5',
+                  activeTab === id
+                    ? 'bg-primary/15 text-primary'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-accent',
                 )}
+                aria-pressed={activeTab === id}
+                aria-label={label}
               >
-                {label}
+                <Icon className="size-4 shrink-0" />
+                {indicator}
               </button>
             </TooltipTrigger>
-            <TooltipContent>{title}</TooltipContent>
+            <TooltipContent side="right">{label}</TooltipContent>
           </Tooltip>
         ))}
-        {/* Pop-out preview window */}
+
+        {/* Spacer + pop-out button at bottom */}
+        <div className="flex-1" />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
               variant={externalPreview ? 'default' : 'ghost'}
               size="icon"
-              className="size-6"
+              className="size-9 shrink-0"
               onClick={handlePopOutPreview}
+              aria-label={externalPreview ? 'Close preview window' : 'Open external preview window'}
             >
               <ExternalLink className="size-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>
-            {externalPreview ? 'Close preview window' : 'Open external preview window'}
+          <TooltipContent side="right">
+            {externalPreview ? 'Close preview window' : 'Pop-out preview'}
           </TooltipContent>
         </Tooltip>
       </div>
 
-      <ScrollArea className="flex-1">
-        {/* Output method tabs — shadcn Tabs to match SourcePanel style */}
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)} className="flex flex-col">
-          <TabsList className="w-full rounded-none border-b !h-[50px] bg-card shrink-0">
-            <TabsTrigger value="record" className="flex-1 h-auto py-2 rounded-full gap-1.5 text-xs">
-              <Video data-icon="inline-start" />Record
-              {playback.is_recording && <span className="size-1.5 rounded-full bg-destructive animate-pulse" />}
-            </TabsTrigger>
-            <TabsTrigger value="stream" className="flex-1 h-auto py-2 rounded-full gap-1.5 text-xs">
-              <Radio data-icon="inline-start" />Stream
-            </TabsTrigger>
-            <TabsTrigger value="virtcam" className="flex-1 h-auto py-2 rounded-full gap-1.5 text-xs">
-              <Camera data-icon="inline-start" />Virtual
-              {virtCamEnabled && <span className="size-1.5 rounded-full bg-green-500" />}
-            </TabsTrigger>
-          </TabsList>
+      {/* Panel content */}
+      <div className="flex flex-col flex-1 min-w-0">
+        {/* Panel title */}
+        <div className="shrink-0 flex items-center px-3 py-2 border-b">
+          <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            {navItems.find(n => n.id === activeTab)?.label}
+          </span>
+        </div>
 
-          {/* Record tab */}
-          <TabsContent value="record" className="mt-0 px-3 py-2 border-b">
-            <div className="flex flex-col gap-2">
+        <ScrollArea className="flex-1">
+          {/* Record panel */}
+          {activeTab === 'record' && (
+            <div className="px-3 py-3 flex flex-col gap-3">
               <div className="flex items-center gap-1.5">
                 <input
                   value={outputFolder}
@@ -213,7 +228,7 @@ export function OutputPanel() {
                   <TooltipContent>Browse for output folder</TooltipContent>
                 </Tooltip>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 {!playback.is_recording ? (
                   <Button variant="outline" size="sm" onClick={handleRecordStart} className="gap-1.5 flex items-center border-destructive/50 text-destructive hover:bg-destructive/10">
                     <Circle data-icon="inline-start" className="fill-current" />Start Recording
@@ -228,11 +243,11 @@ export function OutputPanel() {
                 </Button>
               </div>
             </div>
-          </TabsContent>
+          )}
 
-          {/* Stream tab */}
-          <TabsContent value="stream" className="mt-0 px-3 py-2 border-b">
-            <div className="flex flex-col gap-2">
+          {/* Stream panel */}
+          {activeTab === 'stream' && (
+            <div className="px-3 py-3 flex flex-col gap-3">
               <div className="flex items-center gap-2">
                 <code className="flex-1 text-xs text-muted-foreground bg-muted px-2 py-1 rounded truncate">
                   ws://localhost:8000/ws/preview
@@ -242,7 +257,7 @@ export function OutputPanel() {
                 </Button>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground">Quality</span>
+                <span className="text-xs text-muted-foreground shrink-0">Quality</span>
                 <Slider
                   min={10} max={100} step={5} value={[wsQuality]}
                   onValueChange={([v]) => { setWsQuality(v); send('preview_quality', { quality: v }) }}
@@ -251,11 +266,11 @@ export function OutputPanel() {
                 <span className="text-xs text-muted-foreground w-6 text-right">{wsQuality}</span>
               </div>
             </div>
-          </TabsContent>
+          )}
 
-          {/* Virtual Camera tab */}
-          <TabsContent value="virtcam" className="mt-0 px-3 py-2 border-b">
-            <div className="flex flex-col gap-2">
+          {/* Virtual Camera panel */}
+          {activeTab === 'virtcam' && (
+            <div className="px-3 py-3 flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-muted-foreground">Backend</span>
@@ -269,52 +284,41 @@ export function OutputPanel() {
                 </div>
                 <Switch checked={virtCamEnabled} onCheckedChange={toggleVirtCam} className="scale-75" />
               </div>
-              {virtCamEnabled && <Badge variant="secondary" className="self-start text-xs text-green-600 dark:text-green-400">● Active</Badge>}
+              {virtCamEnabled && (
+                <Badge variant="secondary" className="self-start text-xs text-green-600 dark:text-green-400">● Active</Badge>
+              )}
             </div>
-          </TabsContent>
-        </Tabs>
+          )}
 
-        {/* Settings */}
-        <Section title="Settings">
-          <div className="flex flex-col gap-2">
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs text-muted-foreground">Threads</span>
-                <span className="text-xs text-muted-foreground">{(control.nThreadsSlider as number) ?? 2}</span>
+          {/* Settings panel */}
+          {activeTab === 'settings' && (
+            <div className="px-3 py-3 flex flex-col gap-3">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-xs text-muted-foreground">Threads</span>
+                  <span className="text-xs text-muted-foreground">{(control.nThreadsSlider as number) ?? 2}</span>
+                </div>
+                <Slider min={1} max={30} step={1} value={[(control.nThreadsSlider as number) ?? 2]}
+                  onValueChange={([v]) => setCtrl('nThreadsSlider', v)} className="w-full" />
               </div>
-              <Slider min={1} max={30} step={1} value={[(control.nThreadsSlider as number) ?? 2]}
-                onValueChange={([v]) => setCtrl('nThreadsSlider', v)} className="w-full" />
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-muted-foreground">Similarity Type</span>
+                <Select value={(control.SimilarityTypeSelection as string) ?? 'Opal'} onValueChange={v => setCtrl('SimilarityTypeSelection', v)}>
+                  <SelectTrigger className="h-7 text-xs w-24"><SelectValue /></SelectTrigger>
+                  <SelectContent>{['Opal', 'Pearl', 'Optimal'].map(o => <SelectItem key={o} value={o} className="text-xs">{o}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-muted-foreground">Emb Merge</span>
+                <Select value={(control.EmbMergeMethodSelection as string) ?? 'Mean'} onValueChange={v => setCtrl('EmbMergeMethodSelection', v)}>
+                  <SelectTrigger className="h-7 text-xs w-24"><SelectValue /></SelectTrigger>
+                  <SelectContent>{['Mean', 'Median'].map(o => <SelectItem key={o} value={o} className="text-xs">{o}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">Similarity Type</span>
-              <Select value={(control.SimilarityTypeSelection as string) ?? 'Opal'} onValueChange={v => setCtrl('SimilarityTypeSelection', v)}>
-                <SelectTrigger className="h-7 text-xs w-24"><SelectValue /></SelectTrigger>
-                <SelectContent>{['Opal', 'Pearl', 'Optimal'].map(o => <SelectItem key={o} value={o} className="text-xs">{o}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">Emb Merge</span>
-              <Select value={(control.EmbMergeMethodSelection as string) ?? 'Mean'} onValueChange={v => setCtrl('EmbMergeMethodSelection', v)}>
-                <SelectTrigger className="h-7 text-xs w-24"><SelectValue /></SelectTrigger>
-                <SelectContent>{['Mean', 'Median'].map(o => <SelectItem key={o} value={o} className="text-xs">{o}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-          </div>
-        </Section>
-      </ScrollArea>
-    </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(true)
-  return (
-    <div className="border-t">
-      <button onClick={() => setOpen(v => !v)} className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-accent/50 transition-colors">
-        {open ? <ChevronDown className="size-3 text-muted-foreground" /> : <ChevronRight className="size-3 text-muted-foreground" />}
-        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{title}</span>
-      </button>
-      {open && <div className="px-3 pb-3">{children}</div>}
+          )}
+        </ScrollArea>
+      </div>
     </div>
   )
 }

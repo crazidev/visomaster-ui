@@ -61,7 +61,7 @@ export function SourcePanel() {
   return (
     <div className="flex flex-col h-full bg-card border-r">
       <Tabs value={sourceType} onValueChange={handleTabChange} className="flex flex-col h-full">
-        <TabsList className="w-full rounded-none border-b !h-[50px] bg-card shrink-0">
+        <TabsList variant={'default'} className="w-full rounded-none border-b !h-[50px] bg-card shrink-0">
           <TabsTrigger value="media" className="flex-1 h-auto py-2 rounded-full gap-1.5 text-xs">
             <Monitor data-icon="inline-start" />Media
           </TabsTrigger>

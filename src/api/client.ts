@@ -46,10 +46,11 @@ export const api = {
 
   pickFolder: () => transport.pickFolder(),
   pickFolderAt: (initialDir: string) => transport.pickFolderAt?.(initialDir) ?? Promise.resolve(''),
+  browseFolder: (path: string, showFiles = false) => transport.browseFolder(path, showFiles),
+  getQuickFolders: () => transport.getQuickFolders(),
 
   // Keep legacy method names that existing components use
   setProvider:   (p: string) => transport.setProvider(p),
-  clearMemory:   () => transport.clearMemory(),
   scanFolder:    (path: string, recursive = false) => transport.scanFolder(path, recursive),
   addFiles:      (_paths: string[]) => Promise.resolve({ items: [] as import('@/transport').MediaItem[] }),
   selectMedia:   (id: string) => transport.selectMedia(id),
@@ -98,6 +99,21 @@ export const api = {
   saveWorkspace: (f?: string) => transport.saveWorkspace(f),
   loadWorkspace: (f: string) => transport.loadWorkspace(f),
   resetWorkspace:() => transport.resetWorkspace(),
+
+  // Model management — route through transport in Qt mode, raw fetch in HTTP mode
+  getLoadedModels: (): Promise<{ models: Array<{ name: string; store: string; device: string; vram_mb: number }> }> => {
+    if (channelTransport) return (channelTransport as unknown as { getLoadedModels(): Promise<{ models: Array<{ name: string; store: string; device: string; vram_mb: number }> }> }).getLoadedModels()
+    return req('GET', '/models')
+  },
+  unloadModel: (name: string): Promise<{ ok: boolean; message: string }> => {
+    if (channelTransport) return (channelTransport as unknown as { unloadModel(n: string): Promise<{ ok: boolean; message: string }> }).unloadModel(name)
+    return req('DELETE', `/models/${encodeURIComponent(name)}`)
+  },
+   // clearMemory:   () => transport.clearMemory(),
+  clearMemory: (): Promise<void> => {
+    transport.clearMemory()
+    return Promise.resolve()
+  },
 }
 
 // Re-export types for components that need them

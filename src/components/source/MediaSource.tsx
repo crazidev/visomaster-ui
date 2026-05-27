@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, type KeyboardEvent } from 'react'
-import { FolderOpen, RefreshCw, Search, ImageIcon, Video, FolderTree } from 'lucide-react'
+import { FolderOpen, RefreshCw, Search, ImageIcon, Video, FolderTree, FolderSearch } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAppStore } from '@/store/appStore'
@@ -7,6 +7,7 @@ import { api } from '@/api/client'
 import { transport, isDesktop } from '@/transport'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { FolderBrowser } from './FolderBrowser'
 
 const LS_FOLDER    = 'vm_media_folder'
 const LS_RECURSIVE = 'vm_media_recursive'
@@ -20,6 +21,7 @@ export function MediaSource() {
   const [folderPath, setFolderPath] = useState(() => lastMediaFolder || (localStorage.getItem(LS_FOLDER) ?? ''))
   const [recursive, setRecursive]   = useState(() => localStorage.getItem(LS_RECURSIVE) === 'true')
   const [isScanning, setIsScanning] = useState(false)
+  const [showBrowser, setShowBrowser] = useState(false)
   const pathInputRef = useRef<HTMLInputElement>(null)
   // Track whether we've done the initial auto-scan so we don't repeat it
   const didAutoScan = useRef(false)
@@ -74,24 +76,16 @@ export function MediaSource() {
     return m.media_path.toLowerCase().includes(search.toLowerCase())
   })
 
-  // ── Folder picker — only called from the folder button ───────────────────
-  const handleOpenFolder = async () => {
-    if (isDesktop) {
-      // Qt: open native folder picker via bridge slot
-      try {
-        const picked = await transport.pickFolder()
-        if (picked) {
-          setFolderPath(picked)
-          doScan(picked, recursive)
-        }
-      } catch (e) {
-        toast.error(`Could not open folder picker: ${String(e)}`)
-      }
-    } else {
-      // Browser: focus the path input
-      pathInputRef.current?.focus()
-      pathInputRef.current?.select()
-    }
+  // ── Folder picker — toggles the inline browser for both Qt and browser mode
+  const handleOpenFolder = () => {
+    setShowBrowser(v => !v)
+  }
+
+  // ── Browser selection ─────────────────────────────────────────────────────
+  const handleBrowserSelect = (path: string) => {
+    setShowBrowser(false)
+    setFolderPath(path)
+    doScan(path, recursive)
   }
 
   // ── Enter key in path input ───────────────────────────────────────────────
@@ -129,137 +123,161 @@ export function MediaSource() {
   }
 
   return (
-    <div className="flex flex-col">
-      {/* Folder path row */}
+    <div className={cn('flex flex-col', showBrowser && 'h-full')}>
+      {/* Folder path row — collapses to a simple title bar when the browser is open */}
       <div className="flex items-center gap-1 p-2 border-b">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
-              variant="outline"
+              variant={showBrowser ? 'default' : 'outline'}
               size="icon"
               className="size-7 shrink-0"
               onClick={handleOpenFolder}
               disabled={isScanning}
+              aria-pressed={showBrowser}
             >
-              <FolderOpen className="size-3.5" />
+              {showBrowser ? <FolderSearch className="size-3.5" /> : <FolderOpen className="size-3.5" />}
             </Button>
           </TooltipTrigger>
-          <TooltipContent>{isDesktop ? 'Browse for folder' : 'Select folder'}</TooltipContent>
+          <TooltipContent>
+            {showBrowser ? 'Close browser' : 'Browse folders'}
+          </TooltipContent>
         </Tooltip>
 
-        <input
-          ref={pathInputRef}
-          value={folderPath}
-          onChange={e => setFolderPath(e.target.value)}
-          onKeyDown={handlePathKeyDown}
-          placeholder="Paste folder path and press Enter…"
-          spellCheck={false}
-          className="flex-1 min-w-0 px-2 py-1 text-xs bg-muted border border-border rounded text-foreground placeholder-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring font-mono"
-        />
+        {showBrowser ? (
+          <span className="flex-1 min-w-0 px-1 text-xs font-medium text-foreground truncate">
+            Browse Folders
+          </span>
+        ) : (
+          <>
+            <input
+              ref={pathInputRef}
+              value={folderPath}
+              onChange={e => setFolderPath(e.target.value)}
+              onKeyDown={handlePathKeyDown}
+              placeholder="Paste folder path and Enter"
+              spellCheck={false}
+              className="flex-1 min-w-0 px-2 py-1 text-xs bg-muted border border-border rounded text-foreground placeholder-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring font-mono"
+            />
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant={recursive ? 'default' : 'ghost'}
-              size="icon"
-              className="size-7 shrink-0"
-              onClick={handleToggleRecursive}
-              aria-pressed={recursive}
-              disabled={isScanning}
-            >
-              <FolderTree className="size-3.5" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Recursive search {recursive ? '(on)' : '(off)'}</TooltipContent>
-        </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant={recursive ? 'default' : 'ghost'}
+                  size="icon"
+                  className="size-7 shrink-0"
+                  onClick={handleToggleRecursive}
+                  aria-pressed={recursive}
+                  disabled={isScanning}
+                >
+                  <FolderTree className="size-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Recursive search {recursive ? '(on)' : '(off)'}</TooltipContent>
+            </Tooltip>
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7 shrink-0"
-              onClick={handleRefresh}
-              disabled={!folderPath.trim() || isScanning}
-            >
-              <RefreshCw className={cn('size-3.5', isScanning && 'animate-spin')} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Refresh folder</TooltipContent>
-        </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 shrink-0"
+                  onClick={handleRefresh}
+                  disabled={!folderPath.trim() || isScanning}
+                >
+                  <RefreshCw className={cn('size-3.5', isScanning && 'animate-spin')} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Refresh folder</TooltipContent>
+            </Tooltip>
+          </>
+        )}
       </div>
 
-      {/* Search + filter row */}
-      <div className="flex items-center gap-1.5 px-2 py-1.5 border-b">
-        <div className="flex-1 relative">
-          <Search className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground size-3" />
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search…"
-            className="w-full pl-6 pr-2 py-1 text-xs bg-muted border border-border rounded text-foreground placeholder-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+      {/* Inline folder browser — fills remaining height when active */}
+      {showBrowser && (
+        <div className="flex-1 min-h-0">
+          <FolderBrowser
+            initialPath={folderPath || ''}
+            onSelect={handleBrowserSelect}
+            onClose={() => setShowBrowser(false)}
           />
         </div>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant={showImages ? 'default' : 'outline'}
-              size="icon"
-              className="size-7 shrink-0"
-              onClick={() => setShowImages(v => !v)}
-              aria-pressed={showImages}
-            >
-              <ImageIcon className="size-3.5" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Toggle images</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant={showVideos ? 'default' : 'outline'}
-              size="icon"
-              className="size-7 shrink-0"
-              onClick={() => setShowVideos(v => !v)}
-              aria-pressed={showVideos}
-            >
-              <Video className="size-3.5" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Toggle videos</TooltipContent>
-        </Tooltip>
-      </div>
+      )}
 
-      {/* Media grid */}
-      <div className="grid grid-cols-3 gap-1.5 p-2">
-        {isScanning && (
-          <div className="col-span-3 py-8 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
-            <RefreshCw className="size-3.5 animate-spin" />
-            Scanning…
+      {/* Search + filter row and media grid — hidden while browser is open */}
+      {!showBrowser && <>
+        <div className="flex items-center gap-1.5 px-2 py-1.5 border-b">
+          <div className="flex-1 relative">
+            <Search className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground size-3" />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search…"
+              className="w-full pl-6 pr-2 py-1 text-xs bg-muted border border-border rounded text-foreground placeholder-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+            />
           </div>
-        )}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant={showImages ? 'default' : 'outline'}
+                size="icon"
+                className="size-7 shrink-0"
+                onClick={() => setShowImages(v => !v)}
+                aria-pressed={showImages}
+              >
+                <ImageIcon className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Toggle images</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant={showVideos ? 'default' : 'outline'}
+                size="icon"
+                className="size-7 shrink-0"
+                onClick={() => setShowVideos(v => !v)}
+                aria-pressed={showVideos}
+              >
+                <Video className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Toggle videos</TooltipContent>
+          </Tooltip>
+        </div>
 
-        {!isScanning && filtered.map(m => (
-          <MediaCard
-            key={m.media_id}
-            mediaId={m.media_id}
-            mediaPath={m.media_path}
-            fileType={m.file_type}
-            selected={selectedMediaId === m.media_id}
-            onSelect={handleSelect}
-          />
-        ))}
+        {/* Media grid */}
+        <div className="grid grid-cols-3 gap-1.5 p-2">
+          {isScanning && (
+            <div className="col-span-3 py-8 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
+              <RefreshCw className="size-3.5 animate-spin" />
+              Scanning…
+            </div>
+          )}
 
-        {!isScanning && filtered.length === 0 && (
-          <div className="col-span-3 py-8 text-center text-xs text-muted-foreground">
-            {folderPath.trim()
-              ? 'No media found — try enabling recursive search'
-              : isDesktop
-                ? 'Click the folder icon to browse, or paste a path and press Enter'
-                : 'Paste a folder path above and press Enter'}
-          </div>
-        )}
-      </div>
+          {!isScanning && filtered.map(m => (
+            <MediaCard
+              key={m.media_id}
+              mediaId={m.media_id}
+              mediaPath={m.media_path}
+              fileType={m.file_type}
+              selected={selectedMediaId === m.media_id}
+              onSelect={handleSelect}
+            />
+          ))}
+
+          {!isScanning && filtered.length === 0 && (
+            <div className="col-span-3 py-8 text-center text-xs text-muted-foreground">
+              {folderPath.trim()
+                ? 'No media found — try enabling recursive search'
+                : isDesktop
+                  ? 'Click the folder icon to browse, or paste a path and press Enter'
+                  : 'Click the folder icon to browse, or paste a path above and press Enter'}
+            </div>
+          )}
+        </div>
+      </>}
     </div>
   )
 }

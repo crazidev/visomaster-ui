@@ -5,7 +5,7 @@ import { useAppStore } from '@/store/appStore'
 import { useEvents } from '@/hooks/useEvents'
 import { useCallback } from 'react'
 
-interface Param {
+export interface Param {
   name: string; label: string
   type: 'toggle' | 'slider' | 'decimal_slider' | 'selection'
   default: unknown; options?: string[]
@@ -14,7 +14,7 @@ interface Param {
   scope?: 'control' | 'parameter'  // 'parameter' is default; 'control' routes to global state
 }
 
-const BLOCK_PARAMS: Record<string, Param[]> = {
+export const BLOCK_PARAMS: Record<string, Param[]> = {
   'Face Restorer': [
     { name: 'FaceRestorerEnableToggle', label: 'Enable Restorer 1', type: 'toggle', default: false },
     { name: 'FaceRestorerTypeSelection', label: 'Type', type: 'selection', default: 'GFPGAN-v1.4', options: ['GFPGAN-v1.4', 'CodeFormer', 'GPEN-256', 'GPEN-512', 'GPEN-1024', 'GPEN-2048', 'RestoreFormer++', 'VQFR-v2'], parent: 'FaceRestorerEnableToggle', parentValue: true },
@@ -55,7 +55,6 @@ const BLOCK_PARAMS: Record<string, Param[]> = {
   ],
   'Detection': [
     { name: 'DetectorScoreSlider', label: 'Score', type: 'slider', default: 50, min: 1, max: 100, step: 1, scope: 'control' },
-    { name: 'MaxFacesToDetectSlider', label: 'Max Faces', type: 'slider', default: 20, min: 1, max: 50, step: 1, scope: 'control' },
     { name: 'AutoRotationToggle', label: 'Auto Rotation', type: 'toggle', default: false, scope: 'control' },
     { name: 'LandmarkDetectToggle', label: 'Landmark Detect', type: 'toggle', default: false, scope: 'control' },
     { name: 'ShowAllDetectedFacesBBoxToggle', label: 'Show Bounding Boxes', type: 'toggle', default: false, scope: 'control' },

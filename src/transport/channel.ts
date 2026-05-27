@@ -143,6 +143,17 @@ export class ChannelTransport implements AppTransport {
     this._send('setParameter', faceId, name, JSON.stringify(value))
   }
 
+  // ── Folder browser — delegate to HTTP since the backend is always running ──
+  browseFolder(path = '', showFiles = false) {
+    const params = new URLSearchParams({ path, show_files: String(showFiles) })
+    return fetch(`/api/system/browse-folder?${params}`)
+      .then(r => r.json()) as Promise<import('./types').BrowseFolderResult>
+  }
+  getQuickFolders() {
+    return fetch('/api/system/quick-folders')
+      .then(r => r.json()) as Promise<{ folders: import('./types').QuickFolder[] }>
+  }
+
   // ── Media ───────────────────────────────────────────────────────────────
   pickFolder()             { return this._call<string>('pickFolder') }
   pickFolderAt(initialDir: string) { return this._call<string>('pickFolderAt', initialDir) }
@@ -193,6 +204,10 @@ export class ChannelTransport implements AppTransport {
   // ── System ──────────────────────────────────────────────────────────────
   setProvider(p: string)   { this._send('setProvider', p) }
   clearMemory()            { this._send('clearMemory') }
+
+  // ── Model management (Qt bridge) ────────────────────────────────────────
+  getLoadedModels()        { return this._call<{ models: Array<{ name: string; store: string; device: string; vram_mb: number }> }>('getLoadedModels') }
+  unloadModel(name: string){ return this._call<{ ok: boolean; message?: string; error?: string }>('unloadModel', name) }
 
   // ── Preview window (Qt only) ────────────────────────────────────────────
   togglePreviewWindow()    { return this._call<{ ok: boolean; open?: boolean }>('togglePreviewWindow') }

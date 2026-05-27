@@ -7,7 +7,7 @@ import { HttpTransport }    from './http'
 import type { AppTransport } from './types'
 
 export type { AppTransport, TransportEvent } from './types'
-export type { PlaybackState, StateSnapshot, MediaItem, FaceCard, Webcam, WebRTCUrls } from './types'
+export type { PlaybackState, StateSnapshot, MediaItem, FaceCard, Webcam, WebRTCUrls, BrowseFolderResult, QuickFolder, FolderEntry } from './types'
 
 // Qt WebEngine injects window.qt.webChannelTransport before the page loads
 const isQtDesktop =
