@@ -12,7 +12,6 @@ import { useAppStore } from '@/store/appStore'
 import { useClientLogger } from '@/hooks/useClientLogger'
 import { api } from '@/api/client'
 import { transport } from '@/transport'
-import { cn } from '@/lib/utils'
 import type { StateSnapshot } from '@/transport'
 
 export const Route = createFileRoute('/')({ component: VisoMasterApp })

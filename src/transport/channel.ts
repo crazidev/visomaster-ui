@@ -204,6 +204,7 @@ export class ChannelTransport implements AppTransport {
   // ── System ──────────────────────────────────────────────────────────────
   setProvider(p: string)   { this._send('setProvider', p) }
   clearMemory()            { this._send('clearMemory') }
+  getGpuMemory()           { return this._call<{ used_mb: number; total_mb: number }>('getGpuMemory') }
 
   // ── Model management (Qt bridge) ────────────────────────────────────────
   getLoadedModels()        { return this._call<{ models: Array<{ name: string; store: string; device: string; vram_mb: number }> }>('getLoadedModels') }

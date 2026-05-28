@@ -145,6 +145,7 @@ export interface AppTransport {
   // System
   setProvider(provider: string): void
   clearMemory(): void
+  getGpuMemory(): Promise<{ used_mb: number; total_mb: number }>
 
   // Preview window — Qt only, HTTP mode is a no-op
   togglePreviewWindow?(): Promise<unknown>

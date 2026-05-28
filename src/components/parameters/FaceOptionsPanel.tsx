@@ -51,6 +51,15 @@ const CATEGORIES: Category[] = [
 
 const ALL_BLOCKS = CATEGORIES.flatMap((c) => c.tabs.map((t) => t.block))
 
+// Landmark sub-params that live outside BLOCK_PARAMS (rendered by DetectionBlock)
+const LANDMARK_CONTROL_PARAMS = [
+  { name: 'ShowLandmarksEnableToggle', default: false },
+  { name: 'LandmarkDetectToggle',      default: false },
+  { name: 'LandmarkDetectModelSelection', default: '5' },
+  { name: 'LandmarkDetectScoreSlider', default: 50 },
+  { name: 'DetectFromPointsToggle',    default: false },
+]
+
 // ─── Expanded chip (sidebar open) ────────────────────────────────────────────
 function TabChip({
   label, icon: Icon, isActive, isDirty, onClick, onReset,
@@ -152,7 +161,7 @@ export function FaceOptionsPanel() {
     const map: Record<string, boolean> = {}
     for (const blockName of ALL_BLOCKS) {
       const params = BLOCK_PARAMS[blockName] ?? []
-      map[blockName] = params.some((p: Param) => {
+      let dirty = params.some((p: Param) => {
         const source: Record<string, unknown> =
           p.scope === 'control' ? control
           : selectedFaceId ? (parameters[selectedFaceId] ?? {})
@@ -160,6 +169,14 @@ export function FaceOptionsPanel() {
         const current = source[p.name]
         return current !== undefined && current !== p.default
       })
+      // For the Detection block, also check landmark sub-params
+      if (blockName === 'Detection' && !dirty) {
+        dirty = LANDMARK_CONTROL_PARAMS.some(p => {
+          const current = control[p.name]
+          return current !== undefined && current !== p.default
+        })
+      }
+      map[blockName] = dirty
     }
     return map
   }, [selectedFaceId, parameters, control])
@@ -201,6 +218,13 @@ export function FaceOptionsPanel() {
         if (!selectedFaceId) continue
         updateFaceParameter(selectedFaceId, p.name, p.default)
         send('set_parameter', { face_id: selectedFaceId, name: p.name, value: p.default })
+      }
+    }
+    // For Detection block, also reset landmark sub-params
+    if (blockName === 'Detection') {
+      for (const p of LANDMARK_CONTROL_PARAMS) {
+        setControl({ [p.name]: p.default })
+        send('set_control', { name: p.name, value: p.default })
       }
     }
     toast.success(`${blockName} reset`)

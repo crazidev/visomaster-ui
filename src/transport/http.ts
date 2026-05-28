@@ -166,6 +166,7 @@ export class HttpTransport implements AppTransport {
   // ── System ──────────────────────────────────────────────────────────────
   setProvider(p: string)   { this._req('POST', '/system/providers', { provider: p }) }
   clearMemory()            { this._req('POST', '/system/clear-memory') }
+  getGpuMemory()           { return this._req<{ used_mb: number; total_mb: number }>('GET', '/system/gpu-memory') }
 
   // ── Preview window ───────────────────────────────────────────────────────
   togglePreviewWindow()    { this._wsSend('open_preview_window'); return Promise.resolve() }

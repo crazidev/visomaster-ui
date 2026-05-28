@@ -400,7 +400,7 @@ export function TopBar() {
     <header className="relative h-11 bg-card flex items-center px-3 gap-2 shrink-0 overflow-visible">
 
       {/* ── Full-width seeker — sits flush at the top edge, acts as the top border ── */}
-      <TopSeeker />
+      {/* <TopSeeker /> */}
 
       {/* ── Left ── */}
       <div className="flex items-center gap-2 shrink-0 z-10">
@@ -430,11 +430,11 @@ export function TopBar() {
       </div>
 
       {/* ── Center — playback (absolute so it doesn't push left/right) ── */}
-      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+      {/* <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
         <div className="pointer-events-auto">
           <InlinePlayback />
         </div>
-      </div>
+      </div> */}
 
       {/* ── Right ── */}
       <div className="ml-auto flex items-center gap-2 shrink-0 z-10">

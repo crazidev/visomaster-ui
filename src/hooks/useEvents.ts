@@ -20,6 +20,27 @@ export function useEvents() {
   const setGpuMemory        = useAppStore((s) => s.setGpuMemory)
   const setVirtCamEnabled   = useAppStore((s) => s.setVirtCamEnabled)
 
+  // Poll GPU memory every 3 s as a reliable fallback.
+  // In HTTP mode the WebSocket gpu_memory event also updates the store, so
+  // the poll just fills in the gap on first load and after reconnects.
+  // In Qt webview mode the QWebChannel signal can be missed on startup, so
+  // polling is the primary update mechanism.
+  useEffect(() => {
+    let cancelled = false
+    const poll = async () => {
+      try {
+        const mem = await transport.getGpuMemory()
+        if (!cancelled) setGpuMemory({ used_mb: mem.used_mb ?? 0, total_mb: mem.total_mb ?? 0 })
+      } catch {
+        // Silently ignore — server may not be ready yet
+      }
+    }
+    // Fire immediately on mount so the bar shows a value right away
+    poll()
+    const id = setInterval(poll, 3000)
+    return () => { cancelled = true; clearInterval(id) }
+  }, [setGpuMemory])
+
   useEffect(() => {
     const unsubs = [
       transport.on('playback_state', (p) => {

@@ -56,17 +56,47 @@ export const BLOCK_PARAMS: Record<string, Param[]> = {
   'Detection': [
     { name: 'DetectorScoreSlider', label: 'Score', type: 'slider', default: 50, min: 1, max: 100, step: 1, scope: 'control' },
     { name: 'AutoRotationToggle', label: 'Auto Rotation', type: 'toggle', default: false, scope: 'control' },
-    { name: 'LandmarkDetectToggle', label: 'Landmark Detect', type: 'toggle', default: false, scope: 'control' },
     { name: 'ShowAllDetectedFacesBBoxToggle', label: 'Show Bounding Boxes', type: 'toggle', default: false, scope: 'control' },
+    // Landmark section — rendered by DetectionBlock, not the generic renderer
     { name: 'ShowLandmarksEnableToggle', label: 'Show Landmarks', type: 'toggle', default: false, scope: 'control' },
+    { name: 'LandmarkDetectToggle', label: 'Landmark Detect', type: 'toggle', default: false, scope: 'control', parent: 'ShowLandmarksEnableToggle', parentValue: true },
+    { name: 'LandmarkDetectModelSelection', label: 'Model', type: 'selection', default: '5', options: ['5', '68', '3d68', '98', '106', '203', '478'], scope: 'control', parent: 'LandmarkDetectToggle', parentValue: true },
+    { name: 'LandmarkDetectScoreSlider', label: 'Score', type: 'slider', default: 50, min: 1, max: 100, step: 1, scope: 'control', parent: 'LandmarkDetectToggle', parentValue: true },
+    { name: 'DetectFromPointsToggle', label: 'Detect From Points', type: 'toggle', default: false, scope: 'control', parent: 'LandmarkDetectToggle', parentValue: true },
   ],
-  'Swapper': [],
+  'Swapper': [
+    { name: 'SwapModelSelection', label: 'Swapper Model', type: 'selection', default: 'Inswapper128',
+      options: ['Inswapper128', 'InStyleSwapper256 Version A', 'InStyleSwapper256 Version B', 'InStyleSwapper256 Version C', 'DeepFaceLive (DFM)', 'SimSwap512', 'GhostFace-v1', 'GhostFace-v2', 'GhostFace-v3', 'CSCS'] },
+    // Inswapper128-only: resolution
+    { name: 'SwapperResSelection', label: 'Resolution', type: 'selection', default: '128',
+      options: ['128', '256', '384', '512'],
+      parent: 'SwapModelSelection', parentValue: 'Inswapper128' },
+    // DFM-only controls
+    { name: 'DFMAmpMorphSlider', label: 'AMP Morph Factor', type: 'slider', default: 50, min: 1, max: 100, step: 1,
+      parent: 'SwapModelSelection', parentValue: 'DeepFaceLive (DFM)' },
+    { name: 'DFMRCTColorToggle', label: 'RCT Color Transfer', type: 'toggle', default: false,
+      parent: 'SwapModelSelection', parentValue: 'DeepFaceLive (DFM)' },
+  ],
   'Color Correction': [
-    { name: 'ColorEnableToggle', label: 'Enable', type: 'toggle', default: false },
-    { name: 'ColorGammaDecimalSlider', label: 'Gamma', type: 'decimal_slider', default: 1.0, min: 0.1, max: 3.0, step: 0.1, decimals: 1, parent: 'ColorEnableToggle', parentValue: true },
-    { name: 'ColorBrightnessDecimalSlider', label: 'Brightness', type: 'decimal_slider', default: 1.0, min: 0.1, max: 3.0, step: 0.1, decimals: 1, parent: 'ColorEnableToggle', parentValue: true },
-    { name: 'ColorContrastDecimalSlider', label: 'Contrast', type: 'decimal_slider', default: 1.0, min: 0.1, max: 3.0, step: 0.1, decimals: 1, parent: 'ColorEnableToggle', parentValue: true },
-    { name: 'ColorSaturationDecimalSlider', label: 'Saturation', type: 'decimal_slider', default: 1.0, min: 0.1, max: 3.0, step: 0.1, decimals: 1, parent: 'ColorEnableToggle', parentValue: true },
+    // ── Auto Color Transfer ──────────────────────────────────────────────
+    { name: 'AutoColorEnableToggle', label: 'Auto Color Transfer', type: 'toggle', default: false },
+    { name: 'AutoColorTransferTypeSelection', label: 'Transfer Type', type: 'selection', default: 'Test', options: ['Test', 'Test_Mask', 'DFL_Test', 'DFL_Orig'], parent: 'AutoColorEnableToggle', parentValue: true },
+    { name: 'AutoColorBlendAmountSlider', label: 'Blend Amount', type: 'slider', default: 80, min: 0, max: 100, step: 5, parent: 'AutoColorEnableToggle', parentValue: true },
+    // ── Color Adjustments ────────────────────────────────────────────────
+    { name: 'ColorEnableToggle', label: 'Color Adjustments', type: 'toggle', default: false },
+    { name: 'ColorRedSlider', label: 'Red', type: 'slider', default: 0, min: -100, max: 100, step: 1, parent: 'ColorEnableToggle', parentValue: true },
+    { name: 'ColorGreenSlider', label: 'Green', type: 'slider', default: 0, min: -100, max: 100, step: 1, parent: 'ColorEnableToggle', parentValue: true },
+    { name: 'ColorBlueSlider', label: 'Blue', type: 'slider', default: 0, min: -100, max: 100, step: 1, parent: 'ColorEnableToggle', parentValue: true },
+    { name: 'ColorBrightnessDecimalSlider', label: 'Brightness', type: 'decimal_slider', default: 1.0, min: 0, max: 2, step: 0.01, decimals: 2, parent: 'ColorEnableToggle', parentValue: true },
+    { name: 'ColorContrastDecimalSlider', label: 'Contrast', type: 'decimal_slider', default: 1.0, min: 0, max: 2, step: 0.01, decimals: 2, parent: 'ColorEnableToggle', parentValue: true },
+    { name: 'ColorSaturationDecimalSlider', label: 'Saturation', type: 'decimal_slider', default: 1.0, min: 0, max: 2, step: 0.01, decimals: 2, parent: 'ColorEnableToggle', parentValue: true },
+    { name: 'ColorSharpnessDecimalSlider', label: 'Sharpness', type: 'decimal_slider', default: 1.0, min: 0, max: 2, step: 0.1, decimals: 1, parent: 'ColorEnableToggle', parentValue: true },
+    { name: 'ColorHueDecimalSlider', label: 'Hue', type: 'decimal_slider', default: 0.0, min: -0.5, max: 0.5, step: 0.01, decimals: 2, parent: 'ColorEnableToggle', parentValue: true },
+    { name: 'ColorGammaDecimalSlider', label: 'Gamma', type: 'decimal_slider', default: 1.0, min: 0, max: 2, step: 0.01, decimals: 2, parent: 'ColorEnableToggle', parentValue: true },
+    { name: 'ColorNoiseDecimalSlider', label: 'Noise', type: 'decimal_slider', default: 0.0, min: 0, max: 20, step: 0.5, decimals: 1, parent: 'ColorEnableToggle', parentValue: true },
+    // ── JPEG Compression ─────────────────────────────────────────────────
+    { name: 'JPEGCompressionEnableToggle', label: 'JPEG Compression', type: 'toggle', default: false },
+    { name: 'JPEGCompressionAmountSlider', label: 'Compression', type: 'slider', default: 50, min: 1, max: 100, step: 1, parent: 'JPEGCompressionEnableToggle', parentValue: true },
   ],
   'Expression Restorer': [
     { name: 'FaceExpressionEnableToggle', label: 'Enable', type: 'toggle', default: false },
@@ -91,7 +121,11 @@ export const BLOCK_PARAMS: Record<string, Param[]> = {
   ],
 }
 
-function Widget({ param, value, onChange }: { param: Param; value: unknown; onChange: (v: unknown) => void }) {
+function Widget({ param, value, onChange }: {
+  param: Param
+  value: unknown
+  onChange: (v: unknown) => void
+}) {
   const v = value ?? param.default
 
   if (param.type === 'toggle') {
@@ -137,6 +171,89 @@ function Widget({ param, value, onChange }: { param: Param; value: unknown; onCh
   return null
 }
 
+// ─── Custom renderer for the Detection block ──────────────────────────────────
+// Splits into two visual sections:
+//   1. Detection — Score, Auto Rotation, Bounding Boxes
+//   2. Landmarks — Show Landmarks toggle; when ON: Landmark Detect toggle + its sub-controls
+function DetectionBlock({ onChange }: { onChange: (name: string, value: unknown, scope?: 'control' | 'parameter') => void }) {
+  const { control } = useAppStore()
+  const c = control as Record<string, unknown>
+
+  const showLandmarks  = !!c['ShowLandmarksEnableToggle']
+  const landmarkDetect = !!c['LandmarkDetectToggle']
+
+  return (
+    <div className="flex flex-col">
+      {/* ── Detection section ── */}
+      <div className="flex flex-col divide-y divide-border/50">
+        <Widget
+          param={{ name: 'DetectorScoreSlider', label: 'Score', type: 'slider', default: 50, min: 1, max: 100, step: 1, scope: 'control' }}
+          value={c['DetectorScoreSlider']}
+          onChange={v => onChange('DetectorScoreSlider', v, 'control')}
+        />
+        <Widget
+          param={{ name: 'AutoRotationToggle', label: 'Auto Rotation', type: 'toggle', default: false, scope: 'control' }}
+          value={c['AutoRotationToggle']}
+          onChange={v => onChange('AutoRotationToggle', v, 'control')}
+        />
+        <Widget
+          param={{ name: 'ShowAllDetectedFacesBBoxToggle', label: 'Show Bounding Boxes', type: 'toggle', default: false, scope: 'control' }}
+          value={c['ShowAllDetectedFacesBBoxToggle']}
+          onChange={v => onChange('ShowAllDetectedFacesBBoxToggle', v, 'control')}
+        />
+      </div>
+
+      {/* ── Landmarks section ── */}
+      <div className="mt-3 pt-2 border-t border-border">
+        <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60 mb-1.5 select-none">
+          Landmarks
+        </p>
+        <div className="flex flex-col divide-y divide-border/50">
+          {/* Show Landmarks toggle */}
+          <Widget
+            param={{ name: 'ShowLandmarksEnableToggle', label: 'Show Landmarks', type: 'toggle', default: false, scope: 'control' }}
+            value={c['ShowLandmarksEnableToggle']}
+            onChange={v => onChange('ShowLandmarksEnableToggle', v, 'control')}
+          />
+
+          {/* Only visible when Show Landmarks is ON */}
+          {showLandmarks && (
+            <>
+              {/* Landmark Detect toggle */}
+              <Widget
+                param={{ name: 'LandmarkDetectToggle', label: 'Landmark Detect', type: 'toggle', default: false, scope: 'control' }}
+                value={c['LandmarkDetectToggle']}
+                onChange={v => onChange('LandmarkDetectToggle', v, 'control')}
+              />
+
+              {/* Sub-controls — only when Landmark Detect is also ON */}
+              {landmarkDetect && (
+                <div className="pl-3 border-l-2 border-primary/30 ml-1 flex flex-col divide-y divide-border/50">
+                  <Widget
+                    param={{ name: 'LandmarkDetectModelSelection', label: 'Model', type: 'selection', default: '5', options: ['5', '68', '3d68', '98', '106', '203', '478'], scope: 'control' }}
+                    value={c['LandmarkDetectModelSelection']}
+                    onChange={v => onChange('LandmarkDetectModelSelection', v, 'control')}
+                  />
+                  <Widget
+                    param={{ name: 'LandmarkDetectScoreSlider', label: 'Score', type: 'slider', default: 50, min: 1, max: 100, step: 1, scope: 'control' }}
+                    value={c['LandmarkDetectScoreSlider']}
+                    onChange={v => onChange('LandmarkDetectScoreSlider', v, 'control')}
+                  />
+                  <Widget
+                    param={{ name: 'DetectFromPointsToggle', label: 'Detect From Points', type: 'toggle', default: false, scope: 'control' }}
+                    value={c['DetectFromPointsToggle']}
+                    onChange={v => onChange('DetectFromPointsToggle', v, 'control')}
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function ParameterBlock({ blockName }: { blockName: string }) {
   const { selectedFaceId, parameters, updateFaceParameter, control, setControl } = useAppStore()
   const { send } = useEvents()
@@ -144,16 +261,12 @@ export function ParameterBlock({ blockName }: { blockName: string }) {
   const faceParams = selectedFaceId ? (parameters[selectedFaceId] ?? {}) : {}
 
   const handleChange = useCallback((name: string, value: unknown, scope?: 'control' | 'parameter') => {
-    // Update the local store immediately — keeps the UI snappy
     if (scope === 'control') {
       setControl({ [name]: value })
     } else {
       if (!selectedFaceId) return
       updateFaceParameter(selectedFaceId, name, value)
     }
-
-    // Send to backend — sliders already commit on pointer-release via the
-    // Slider component, so this fires at most once per drag, not per tick.
     if (scope === 'control') {
       send('set_control', { name, value })
     } else {
@@ -162,10 +275,14 @@ export function ParameterBlock({ blockName }: { blockName: string }) {
     }
   }, [selectedFaceId, setControl, updateFaceParameter, send])
 
+  // Detection block has its own custom layout
+  if (blockName === 'Detection') {
+    return <DetectionBlock onChange={handleChange} />
+  }
+
   return (
     <div className="flex flex-col divide-y divide-border/50">
       {params.map(p => {
-        // For control-scoped params, read from global control; otherwise from per-face params
         const paramSource = p.scope === 'control' ? control : faceParams
         if (p.parent) {
           const parentParam = BLOCK_PARAMS[blockName]?.find(x => x.name === p.parent)
@@ -173,7 +290,14 @@ export function ParameterBlock({ blockName }: { blockName: string }) {
           const parentVal = parentSource[p.parent] ?? parentParam?.default
           if (parentVal !== p.parentValue) return null
         }
-        return <Widget key={p.name} param={p} value={paramSource[p.name]} onChange={v => handleChange(p.name, v, p.scope)} />
+        return (
+          <Widget
+            key={p.name}
+            param={p}
+            value={paramSource[p.name]}
+            onChange={v => handleChange(p.name, v, p.scope)}
+          />
+        )
       })}
       {params.length === 0 && <p className="text-xs text-muted-foreground py-2">No parameters</p>}
     </div>
